@@ -20,14 +20,19 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import app.aaps.core.interfaces.alerts.AlarmVolumeState
 import app.aaps.core.interfaces.alerts.CgmAlarmType
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.alerts.title
+import app.aaps.core.ui.alerts.warning
+import app.aaps.core.ui.compose.AapsCard
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.stringResource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -36,6 +41,8 @@ import kotlinx.coroutines.flow.StateFlow
  * - Mute: every CGM alarm but urgent low stays quiet until the mute ends. Urgent low is never muted.
  * - Test: each alarm that can have a sound plays once, with its sound and on the same path as a real
  *   alarm, until it is dismissed.
+ * - A warning when the phone volume would make the alarms quiet or silent ([alarmVolume]), with a
+ *   button to the phone's sound settings where the platform can open them ([onOpenSoundSettings]).
  * - What the platform can and cannot do ([platformNote]), so nothing is silently missing. On iPhone it
  *   says that critical alerts need Apple's entitlement and that there is no minimum volume.
  *
@@ -48,11 +55,21 @@ fun CgmAlarmControlsScreen(
     now: () -> Long,
     formatTime: (Long) -> String,
     platformNote: TextRef,
+    alarmVolume: () -> AlarmVolumeState,
+    onOpenSoundSettings: (() -> Unit)?,
     onMute: (minutes: Int) -> Unit,
     onTest: (CgmAlarmType) -> Unit,
     onBack: () -> Unit,
 ) {
     val until by mutedUntil.collectAsState()
+    // Read again while the screen is open, so the warning goes away when the user comes back from the
+    // sound settings with the volume turned up.
+    val volumeState by produceState(initialValue = alarmVolume()) {
+        while (true) {
+            delay(VOLUME_REFRESH_MS)
+            value = alarmVolume()
+        }
+    }
     Scaffold(
         topBar = {
             AapsTopAppBar(
@@ -73,6 +90,8 @@ fun CgmAlarmControlsScreen(
                 .padding(AapsSpacing.extraLarge),
             verticalArrangement = Arrangement.spacedBy(AapsSpacing.large)
         ) {
+            volumeState.warning?.let { AlarmVolumeWarningCard(it, onOpenSoundSettings) }
+
             Text(stringResource(CoreUiStrings.cgm_alarms_mute_section), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(CoreUiStrings.cgm_alarms_mute_explanation), style = MaterialTheme.typography.bodyMedium)
             val muted = until > now()
@@ -106,6 +125,24 @@ fun CgmAlarmControlsScreen(
         }
     }
 }
+
+@Composable
+private fun AlarmVolumeWarningCard(warning: TextRef, onOpenSoundSettings: (() -> Unit)?) {
+    AapsCard {
+        Column(
+            modifier = Modifier.padding(AapsSpacing.extraLarge),
+            verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
+        ) {
+            Text(stringResource(warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            onOpenSoundSettings?.let { open ->
+                OutlinedButton(onClick = open) { Text(stringResource(CoreUiStrings.alarm_volume_open_settings)) }
+            }
+        }
+    }
+}
+
+/** How often the alarm volume is read again while the screen is open. */
+private const val VOLUME_REFRESH_MS = 2_000L
 
 /** Mute choices, in minutes. */
 internal val MUTE_MINUTES = listOf(30, 60, 120, 240)

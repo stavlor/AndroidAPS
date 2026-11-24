@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.outlined.Palette
 import app.aaps.core.interfaces.InterfacesStrings
+import app.aaps.core.interfaces.alerts.AlarmVolumeCheck
+import app.aaps.core.interfaces.alerts.AlarmVolumeState
 import app.aaps.core.interfaces.alerts.CgmAlarmType
 import app.aaps.core.interfaces.alerts.LocalAlertUtils
 import app.aaps.core.interfaces.configuration.Config
@@ -66,7 +68,8 @@ class BuiltInSearchables(
     private val profileFunction: ProfileFunction,
     private val config: Config,
     private val localAlertUtils: LocalAlertUtils,
-    private val dateUtil: DateUtil
+    private val dateUtil: DateUtil,
+    private val alarmVolumeCheck: AlarmVolumeCheck
 ) : SearchableProvider {
 
     // Decides whether concentration-related preferences are worth surfacing in search, so an unknown
@@ -230,6 +233,8 @@ class BuiltInSearchables(
                             now = { dateUtil.now() },
                             formatTime = { dateUtil.timeString(it) },
                             platformNote = if (config.platform == AppPlatform.Ios) CoreUiStrings.cgm_alarms_platform_ios else CoreUiStrings.cgm_alarms_platform_android,
+                            alarmVolume = { AlarmVolumeState.of(alarmVolumeCheck.read()) },
+                            onOpenSoundSettings = if (alarmVolumeCheck.canOpenSoundSettings) alarmVolumeCheck::openSoundSettings else null,
                             onMute = { localAlertUtils.muteCgmAlarms(it) },
                             onTest = { localAlertUtils.testCgmAlarm(it) },
                             onBack = onBack

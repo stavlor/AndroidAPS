@@ -12,6 +12,7 @@ import app.aaps.core.interfaces.rx.events.EventBucketedDataCreated
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.LongNonKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.implementation.alerts.AlarmVolumeWarning
 import app.aaps.implementation.maintenance.PeriodicMaintenance.Companion.INTERVAL
 import app.aaps.implementation.maintenance.PeriodicMaintenance.Companion.MAX_CUTOFF_STEP
 import dev.zacsweers.metro.AppScope
@@ -61,7 +62,8 @@ class PeriodicMaintenance(
     private val maintenance: Maintenance,
     private val preferences: Preferences,
     private val dateUtil: DateUtil,
-    private val rxBus: RxBus
+    private val rxBus: RxBus,
+    private val alarmVolumeWarning: AlarmVolumeWarning
 ) {
 
     /**
@@ -72,6 +74,7 @@ class PeriodicMaintenance(
         localAlertUtils.shortenSnoozeInterval()
         localAlertUtils.checkStaleBGAlert()
         localAlertUtils.checkGlucoseAlerts()
+        alarmVolumeWarning.check()
         maintenance.deleteLogs(KEEP_LOG_FILES)
         cleanupDatabase()
     }

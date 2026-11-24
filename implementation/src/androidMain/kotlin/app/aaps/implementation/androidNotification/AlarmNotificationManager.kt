@@ -215,8 +215,8 @@ class AlarmNotificationManager(
         // Both `runAlarm` (full-screen) and `startAlarm` (sound-only) use these channels. On the
         // full-screen path the channel's one-shot sound gives an audio cue at post time, before the
         // screen wake has brought up ErrorActivity - or when it cannot (no exact alarms, another app
-        // on top). When ErrorActivity does come up, its looping ramped audio takes over — its volume
-        // ramp starts at 0 so the overlap with the channel one-shot is inaudible.
+        // on top). When ErrorActivity does come up, its looping audio takes over. The looping player
+        // starts only after the channel one-shot has finished (see postedAt below), so the two do not overlap.
         // These are only used by postFullScreenAlarm, so all of them vibrate with the urgent pattern.
         for ((sound, nameRes) in DISPLAY_NAMES) {
             val displayName = context.getString(nameRes)

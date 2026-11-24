@@ -8,6 +8,7 @@ import app.aaps.core.interfaces.rx.events.EventBucketedDataCreated
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.LongNonKey
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.implementation.alerts.AlarmVolumeWarning
 import app.aaps.shared.tests.TestBase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,13 +40,14 @@ class PeriodicMaintenanceTest : TestBase() {
     @Mock lateinit var maintenance: Maintenance
     @Mock lateinit var preferences: Preferences
     @Mock lateinit var dateUtil: DateUtil
+    @Mock lateinit var alarmVolumeWarning: AlarmVolumeWarning
 
     private lateinit var sut: PeriodicMaintenance
     private val keep = T.days(PeriodicMaintenance.KEEP_DAYS).msecs()
 
     @BeforeEach
     fun init() {
-        sut = PeriodicMaintenance(aapsLogger, localAlertUtils, persistenceLayer, maintenance, preferences, dateUtil, rxBus)
+        sut = PeriodicMaintenance(aapsLogger, localAlertUtils, persistenceLayer, maintenance, preferences, dateUtil, rxBus, alarmVolumeWarning)
     }
 
     /** The one a user notices: a follower whose CGM stops has to be told. */

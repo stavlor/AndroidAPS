@@ -116,10 +116,10 @@ class IosAlarmSoundPlayer(
             return
         }
 
-        // Volume is set after the start, not before it: AVAudioPlayer will not begin at volume 0,
-        // where Android's MediaPlayer happily does. Starting silent and turning it up immediately is
-        // the same thing from the listener's side, and it is what lets the ramp begin from nothing.
-        created.volume = if (ramping) 0f else 1f
+        // Volume is set after the start, not before it: AVAudioPlayer did not start at volume 0, where
+        // Android's MediaPlayer does. The ramp no longer starts from silence, but setting the volume
+        // after the start is kept, so the player starts the same way it did before.
+        created.volume = if (ramping) AlarmVolumeRamp.START_VOLUME else 1f
 
         player = created
         currentOwner = ownerTag
@@ -140,10 +140,11 @@ class IosAlarmSoundPlayer(
     private suspend fun runRamp(target: AVAudioPlayer) {
         val ramp = AlarmVolumeRamp()
         ramp.start()
-        delay(AlarmVolumeRamp.INITIAL_SILENT_TIME_MS)
+        // The player already runs at AlarmVolumeRamp.START_VOLUME, so wait one step before the first rise.
         while (scope.isActive && ramp.hasMore() && player === target) {
-            target.volume = ramp.next()
             delay(ramp.delayMillis())
+            if (player !== target) break
+            target.volume = ramp.next()
         }
     }
 

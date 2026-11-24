@@ -17,7 +17,7 @@ import org.mockito.kotlin.mock
  */
 class SettingsScreenDepthTest {
 
-    private val searchables = BuiltInSearchables(mock(), mock(), mock(), mock(), mock(), mock())
+    private val searchables = BuiltInSearchables(mock(), mock(), mock(), mock(), mock(), mock(), mock())
 
     /** The cards [app.aaps.ui.compose.preferences.AllPreferencesScreen] shows from [BuiltInSearchables]. */
     private val cards = with(searchables) {

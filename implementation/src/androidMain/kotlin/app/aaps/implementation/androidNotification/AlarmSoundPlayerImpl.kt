@@ -19,12 +19,11 @@ import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.rawRes
+import app.aaps.implementation.notifications.AlarmVolumeRamp
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlin.math.ln
-import kotlin.math.pow
 
 /**
  * Activity-less, foreground-service-less alarm audio player. Extracted from the old
@@ -32,9 +31,12 @@ import kotlin.math.pow
  * internal-notification alarm share one implementation. See [AlarmSoundPlayer].
  *
  * Thread confinement: [play] and [stop] are thin shims that post their work to the **main looper**;
- * ALL access to [player] / [currentSound] / [currentOwner] / [currentVolumeLevel] and every
+ * ALL access to [player] / [currentSound] / [currentOwner] / [ramp] and every
  * MediaPlayer call + callback runs on that single thread. This makes the player race-free even
  * though [play] may be invoked from any thread (e.g. NotificationManagerImpl's IO dispatcher).
+ *
+ * Volume ramp: with `AlertIncreaseVolume` on the alarm follows [AlarmVolumeRamp], the same curve as on
+ * iOS. It starts audible and is at full volume after 30 s.
  *
  * Do Not Disturb: with the override off the sound is not started while Do Not Disturb is on, see
  * [DoNotDisturbRule]. With it on the alarm stream is used, and the Do Not Disturb profile decides.
@@ -56,7 +58,7 @@ class AlarmSoundPlayerImpl(
     private var player: MediaPlayer? = null
     private var currentSound: AlarmSound? = null
     private var currentOwner: String? = null
-    private var currentVolumeLevel = 0
+    private var ramp: AlarmVolumeRamp? = null
 
     // Stable reference so a deferred start can be cancelled by doStop() during the channel-sound guard.
     private val startRunnable = Runnable { startMediaPlayer() }
@@ -110,6 +112,7 @@ class AlarmSoundPlayerImpl(
         }
         player = null
         currentOwner = null
+        ramp = null
     }
 
     private fun startMediaPlayer() {
@@ -141,9 +144,10 @@ class AlarmSoundPlayerImpl(
             afd.close()
             mp.isLooping = true
             if (preferences.get(BooleanKey.AlertIncreaseVolume)) {
-                currentVolumeLevel = 0
-                mp.setVolume(0f, 0f)
-                handler.postDelayed(volumeRamp, VOLUME_INCREASE_INITIAL_SILENT_TIME_MILLIS)
+                val newRamp = AlarmVolumeRamp().also { it.start() }
+                ramp = newRamp
+                mp.setVolume(AlarmVolumeRamp.START_VOLUME, AlarmVolumeRamp.START_VOLUME)
+                handler.postDelayed(volumeRamp, newRamp.delayMillis())
             } else {
                 mp.setVolume(1f, 1f)
             }
@@ -191,26 +195,10 @@ class AlarmSoundPlayerImpl(
 
     private val volumeRamp = object : Runnable {
         override fun run() {
-            currentVolumeLevel++
-            val volumePercentage = 100.0.coerceAtMost(currentVolumeLevel / VOLUME_INCREASE_STEPS.toDouble() * 100)
-            val volume = (1 - (ln(1.0.coerceAtLeast(100.0 - volumePercentage)) / ln(100.0))).toFloat()
+            val current = ramp ?: return
+            val volume = current.next()
             player?.setVolume(volume, volume)
-            if (currentVolumeLevel < VOLUME_INCREASE_STEPS) {
-                val delay = VOLUME_INCREASE_MIN_DELAY_MILLIS.coerceAtLeast(
-                    VOLUME_INCREASE_BASE_DELAY_MILLIS -
-                        ((currentVolumeLevel - 1).toDouble().pow(VOLUME_INCREASE_DELAY_DECREMENT_EXPONENT) * 1000).toLong()
-                )
-                handler.postDelayed(this, delay)
-            }
+            if (current.hasMore()) handler.postDelayed(this, current.delayMillis())
         }
-    }
-
-    private companion object {
-
-        const val VOLUME_INCREASE_STEPS = 40
-        const val VOLUME_INCREASE_INITIAL_SILENT_TIME_MILLIS = 3_000L
-        const val VOLUME_INCREASE_BASE_DELAY_MILLIS = 15_000L
-        const val VOLUME_INCREASE_MIN_DELAY_MILLIS = 2_000L
-        const val VOLUME_INCREASE_DELAY_DECREMENT_EXPONENT = 2.0
     }
 }

@@ -296,7 +296,12 @@ enum class NotificationId(
     CGM_SECOND_SENSOR_READY(NORMAL, CGM),
 
     /** The test button of a CGM alarm: its sound and text, once, until the user dismisses it. */
-    CGM_ALARM_TEST(URGENT, CGM);
+    CGM_ALARM_TEST(URGENT, CGM),
+
+    // The phone volume that the alarms play at is low or off, or the phone is on silent while the alarms follow
+    // it (`AlarmVolumeWarning`). NORMAL: it is a hint to fix a setting, not an alarm. It removes itself once the
+    // volume is fixed. Appended at the END for the same reason as above.
+    ALARM_VOLUME_LOW(NORMAL, CGM);
 
     companion object {
 

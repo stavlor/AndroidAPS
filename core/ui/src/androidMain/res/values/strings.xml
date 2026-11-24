@@ -138,6 +138,10 @@
     <string name="cgm_alarms_unmute">End the mute</string>
     <string name="cgm_alarms_test_section">Test an alarm</string>
     <string name="cgm_alarms_test_explanation">Plays the alarm with its sound, the same way as a real alarm, until you dismiss it. Test at night volume.</string>
+    <string name="alarm_volume_low" comment="%1$d=volume in percent of the maximum. Example: 20">AAPS alarms are quiet: the phone volume they use is at %1$d%%. An alarm can only be as loud as this volume.</string>
+    <string name="alarm_volume_muted">AAPS alarms make no sound: the phone volume they use is off.</string>
+    <string name="alarm_volume_silent_mode">AAPS alarms make no sound while the phone is on silent or vibrate. Turn on Override Do Not Disturb mode to hear them anyway.</string>
+    <string name="alarm_volume_open_settings">Sound settings</string>
     <string name="cgm_alarms_platform_android">An alarm with sound plays its sound until you acknowledge or dismiss it. The setting Override Do Not Disturb mode decides if it rings while the phone is in Do Not Disturb.</string>
     <string name="cgm_alarms_platform_ios">On iPhone, alarms are time-sensitive notifications. They get through a Focus when Override Do Not Disturb mode is on. The alarm sound plays only while the app runs: when iOS has stopped the app, the notification comes without the alarm sound. Critical alerts, which always sound, need a permission (an entitlement) from Apple that this app does not have.</string>
     <string name="treatments_iob_label_string">IOB:</string>
