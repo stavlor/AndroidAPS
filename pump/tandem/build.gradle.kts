@@ -44,11 +44,12 @@ dependencies {
     implementation(project(":core:keys"))
     implementation(project(":core:ui"))
 
+    testImplementation(project(":shared:impl"))
+    testImplementation(project(":shared:tests"))
+
     implementation(libs.jetbrains.compose.ui.tooling.preview)
     debugImplementation(libs.jetbrains.compose.ui.tooling)
 
-    testImplementation(project(":shared:impl"))
-    testImplementation(project(":shared:tests"))
 
     // pump-common
     implementation(project(":pump:common"))
