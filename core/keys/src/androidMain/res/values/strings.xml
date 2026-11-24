@@ -136,6 +136,19 @@
     <string name="pref_summary_aps_low_tt_lowers_sensitivity">Low temporary targets will decrease insulin sensitivity.</string>
     <string name="pref_title_aps_use_autoisf_weights">Enable AutoISF</string>
     <string name="pref_summary_aps_use_autoisf_weights">Enable AutoISF weight-based ISF adjustments.</string>
+    <string name="pref_title_aps_activity_detection">Activity monitor (watch steps)</string>
+    <string name="ignore_inactivity_overnight_title">No inactivity in sleeping hours</string>
+    <string name="ignore_inactivity_overnight_summary">Between the start and the end hour below, few steps do not count as inactivity, so the sensitivity does not change while you sleep.</string>
+    <string name="inactivity_idle_start_title">Sleeping hours start</string>
+    <string name="inactivity_idle_start_summary">Hour (0 to 23) when the sleeping hours start. Default: 22</string>
+    <string name="inactivity_idle_end_title">Sleeping hours end</string>
+    <string name="inactivity_idle_end_summary">Hour (0 to 23) when the sleeping hours end. Default: 6</string>
+    <string name="activity_scale_factor_title">Activity scale factor</string>
+    <string name="activity_scale_factor_summary" formatted="false">When the watch counts many steps, the sensitivity changes by 15% or 30% (less insulin). This factor makes that change bigger or smaller. 0 switches it off. Default: 1.0</string>
+    <string name="inactivity_scale_factor_title">Inactivity scale factor</string>
+    <string name="inactivity_scale_factor_summary" formatted="false">When the watch counts very few steps, the sensitivity changes by 10% or 20% (more insulin). This factor makes that change bigger or smaller. 0 switches it off. Default: 1.0</string>
+    <string name="pref_title_autoisf_parabola_min_minutes">Shortest parabola (1 minute CGM)</string>
+    <string name="pref_summary_autoisf_parabola_min_minutes">How many minutes the parabola must cover before AutoISF uses it, with a 1 minute CGM. 10 minutes is the original. Shorter reacts faster but is more nervous, longer is calmer but later. This can change the insulin given.</string>
     <string name="pref_title_aps_smb_on_even_target">Enable SMB on even target</string>
     <string name="pref_summary_aps_smb_on_even_target">Alternative activation of SMB always based on target glucose value.</string>
 

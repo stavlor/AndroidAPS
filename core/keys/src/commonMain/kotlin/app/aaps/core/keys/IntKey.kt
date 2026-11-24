@@ -359,6 +359,40 @@ enum class IntKey(
         unitType = UnitType.MGDL,
         sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
     ),
+    // AutoISF 3.2.1: shortest parabola that counts with a 1 minute CGM (original: 10 minutes)
+    ApsAutoIsfParabolaMinMinutes(
+        key = "autoisf_parabola_min_minutes",
+        defaultValue = 10,
+        min = 5,
+        max = 20,
+        title = KeysStrings.pref_title_autoisf_parabola_min_minutes,
+        summary = KeysStrings.pref_summary_autoisf_parabola_min_minutes,
+        unitType = UnitType.MIN,
+        sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
+    ),
+    // AutoISF 3.2.1 activity monitor: the sleeping hours, in which few steps are not inactivity
+    ActivityMonitorIdleStart(
+        key = "inactivity_idle_start",
+        defaultValue = 22,
+        min = 0,
+        max = 23,
+        title = KeysStrings.inactivity_idle_start_title,
+        summary = KeysStrings.inactivity_idle_start_summary,
+        defaultedBySM = true,
+        dependency = BooleanKey.ActivityMonitorOvernight,
+        sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
+    ),
+    ActivityMonitorIdleEnd(
+        key = "inactivity_idle_end",
+        defaultValue = 6,
+        min = 0,
+        max = 23,
+        title = KeysStrings.inactivity_idle_end_title,
+        summary = KeysStrings.inactivity_idle_end_summary,
+        defaultedBySM = true,
+        dependency = BooleanKey.ActivityMonitorOvernight,
+        sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
+    ),
     ApsAutoIsfIobThPercent(
         key = "iob_threshold_percent",
         defaultValue = 100,

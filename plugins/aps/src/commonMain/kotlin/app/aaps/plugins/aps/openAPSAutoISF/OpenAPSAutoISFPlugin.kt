@@ -6,6 +6,7 @@ import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.getPassedDurationToTimeInMinutes
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.data.time.SystemTimeZone
+import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.aps.APS
 import app.aaps.core.interfaces.aps.APSResult
@@ -43,6 +44,7 @@ import app.aaps.core.interfaces.utils.Round
 import app.aaps.core.keys.BooleanKey
 import app.aaps.core.keys.DoubleKey
 import app.aaps.core.keys.IntKey
+import app.aaps.core.keys.KeysStrings
 import app.aaps.core.keys.UnitDoubleKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.objects.constraints.ConstraintObject
@@ -67,6 +69,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToLong
+import kotlin.time.Instant
+import kotlinx.datetime.toLocalDateTime
 
 @SingleIn(AppScope::class)
 @Inject
@@ -124,7 +128,7 @@ open class OpenAPSAutoISFPlugin(
     override var lastAPSResult: APSResult? = null
     private var consoleError = mutableListOf<String>()
     private var consoleLog = mutableListOf<String>()
-    val autoIsfVersion = "3.0.1"
+    val autoIsfVersion = "3.2.1"
     val autoIsfWeights; get() = preferences.get(BooleanKey.ApsUseAutoIsfWeights)
     private val autoISF_max; get() = preferences.get(DoubleKey.ApsAutoIsfMax)
     private val autoISF_min; get() = preferences.get(DoubleKey.ApsAutoIsfMin)
@@ -144,6 +148,14 @@ open class OpenAPSAutoISFPlugin(
     val iobThresholdPercent; get() = preferences.get(IntKey.ApsAutoIsfIobThPercent)
     private val exerciseMode; get() = SMBDefaults.exercise_mode
     private val highTemptargetRaisesSensitivity; get() = preferences.get(BooleanKey.ApsAutoIsfHighTtRaisesSens)
+    /**
+     * The steps of this loop run, from the watch (Wear OS, Garmin). Null when the watch has sent nothing in the
+     * last 10 minutes. The AutoISF fork can also use the phone's own step counter; that is not ported.
+     */
+    private suspend fun monitorSteps(): MonitorSteps? {
+        val now = dateUtil.now()
+        return watchSteps(persistenceLayer.getStepsCountFromTimeToTime(now - T.mins(61).msecs(), now), now)
+    }
     val normalTarget = Constants.NORMAL_TARGET_MGDL
 
     override fun usingDynamicIsf() = true //: Boolean = preferences.get(BooleanKey.ApsUseAutoIsf)
@@ -157,6 +169,7 @@ open class OpenAPSAutoISFPlugin(
 
     override fun getSensitivityOverviewString(): String? = null // placeholder for Auto ISF Detailed information for overview
 
+    internal fun getHalfBasalExerciseTargetMgdl(): Int = preferences.get(IntKey.ApsAutoIsfHalfBasalExerciseTarget)
     override suspend fun invoke(initiator: String, tempBasalFallback: Boolean) = withContext(Dispatchers.Default) {
         aapsLogger.debug(LTag.APS, "invoke from $initiator tempBasalFallback: $tempBasalFallback")
         lastAPSResult = null
@@ -228,17 +241,30 @@ open class OpenAPSAutoISFPlugin(
             }
             autosensResult = autosensData.autosensResult
         } else autosensResult.sensResult = "autosens disabled"
-        val iobArray = iobCobCalculator.calculateIobArrayForSMB(autosensResult, SMBDefaults.exercise_mode, preferences.get(IntKey.ApsAutoIsfHalfBasalExerciseTarget), isTempTarget)
+        val halfBasalExerciseTarget = getHalfBasalExerciseTargetMgdl()
+        val iobArray = iobCobCalculator.calculateIobArrayForSMB(autosensResult, highTemptargetRaisesSensitivity, halfBasalExerciseTarget, isTempTarget)
         val mealData = iobCobCalculator.getMealDataWithWaitingForCalculationFinish()
         val iobData = iobArray[0]
         val profile_percentage = if (profile is ProfileSealed.EPS) profile.value.originalPercentage else 100
         val microBolusAllowed = constraintsChecker.isSMBModeEnabled(ConstraintObject(tempBasalFallback.not(), aapsLogger)).also { inputConstraints.copyReasons(it) }.value()
 
+        val steps = monitorSteps()
+        aapsLogger.debug(LTag.APS, "invoke found step counts $steps")
+        consoleError = mutableListOf()
+        consoleLog = mutableListOf()
+        val hourOfDay = Instant.fromEpochMilliseconds(dateUtil.now()).toLocalDateTime(SystemTimeZone.current()).hour
+        val hour = max(1, hourOfDay)
+        var activityRatio = activityMonitor(steps, isTempTarget, glucoseStatus.glucose, targetBg, hour)
+        var activityLog = if (consoleLog.size == 0) "Activity Monitor skipped" else consoleLog[0]
+        consoleLog.clear()
+
+        val stepActivityDetected = activityRatio < 1
+        val stepInactivityDetected = activityRatio > 1
+        val activity = ActivityState(ratio = activityRatio, activityDetected = stepActivityDetected, inactivityDetected = stepInactivityDetected)
         if (autoIsfMode) {
-            consoleError = mutableListOf()
-            consoleLog = mutableListOf()
-            variableSensitivity = autoISF(profile)
+            variableSensitivity = autoISF(profile, autosensResult.ratio, activity)
         }
+
         val oapsProfile = OapsProfileAutoIsf(
             dia = 0.0, // not used
             min_5m_carbimpact = 0.0, // not used
@@ -260,7 +286,14 @@ open class OpenAPSAutoISFPlugin(
             resistance_lowers_target = preferences.get(BooleanKey.ApsResistanceLowersTarget),
             adv_target_adjustments = SMBDefaults.adv_target_adjustments,
             exercise_mode = SMBDefaults.exercise_mode,
-            half_basal_exercise_target = preferences.get(IntKey.ApsAutoIsfHalfBasalExerciseTarget),
+            half_basal_exercise_target = halfBasalExerciseTarget,
+            activity_detection = preferences.get(BooleanKey.ActivityMonitorDetection),
+            recent_steps_5_minutes  = steps?.last5 ?: 0,
+            recent_steps_10_minutes = steps?.before5 ?: 0,
+            recent_steps_15_minutes = steps?.before10 ?: 0,
+            recent_steps_30_minutes = steps?.last30 ?: 0,
+            recent_steps_60_minutes = steps?.last60 ?: 0,
+            now = hourOfDay,
             maxCOB = SMBDefaults.maxCOB,
             skip_neutral_temps = pump.setNeutralTempAtFullHour(),
             remainingCarbsCap = SMBDefaults.remainingCarbsCap,
@@ -317,29 +350,30 @@ open class OpenAPSAutoISFPlugin(
             rxBus.send(EventResetOpenAPSGui(msg))
             return@withContext
         }
-        //done calculate exercise ratio
-        var exerciseRatio = 1.0
+        var sensitivityRatio = 1.0
         // TODO eliminate
         val target_bg = (minBg + maxBg) / 2
-        if (highTemptargetRaisesSensitivity && isTempTarget && Constants.isAboveNormalTarget(target_bg)
-            || oapsProfile.low_temptarget_lowers_sensitivity && isTempTarget && Constants.isBelowNormalTarget(target_bg)
-        ) {
-            // w/ target 100, temp target 110 = .89, 120 = 0.8, 140 = 0.67, 160 = .57, and 200 = .44
-            // e.g.: Sensitivity ratio set to 0.8 based on temp target of 120; Adjusting basal from 1.65 to 1.35; ISF from 58.9 to 73.6
-            //sensitivityRatio = 2/(2+(target_bg-normalTarget)/40);
-            val c = (oapsProfile.half_basal_exercise_target - normalTarget).toDouble()
-            if (c * (c + target_bg - normalTarget) > 0.0) {
-                var sensitivityRatio = c / (c + target_bg - normalTarget)
-                // limit sensitivityRatio to profile.autosens_max (1.2x by default)
-                sensitivityRatio = min(sensitivityRatio, preferences.get(DoubleKey.AutosensMax))
-                sensitivityRatio = round(sensitivityRatio, 2)
-                exerciseRatio = sensitivityRatio
+        val exerciseModeActive = highTemptargetRaisesSensitivity && isTempTarget && Constants.isAboveNormalTarget(target_bg)
+        val resistanceModeActive = oapsProfile.low_temptarget_lowers_sensitivity && isTempTarget && Constants.isBelowNormalTarget(target_bg)
+        if (exerciseModeActive || resistanceModeActive || stepActivityDetected || stepInactivityDetected) {
+            if (exerciseModeActive || resistanceModeActive) {
+                val resistanceMax = min(1.5, preferences.get(DoubleKey.AutosensMax))
+                val c = (oapsProfile.half_basal_exercise_target - normalTarget).toDouble()
+                if (c * (c + target_bg - normalTarget) <= 0.0) {
+                    sensitivityRatio = resistanceMax
+                } else {
+                    sensitivityRatio = c / (c + target_bg - normalTarget)
+                    sensitivityRatio = min(sensitivityRatio, resistanceMax)
+                    sensitivityRatio = round(sensitivityRatio, 2)
+                }
+            } else {
+                sensitivityRatio = activitySensitivityRatio(autosensResult.ratio, activityRatio, stepActivityDetected, preferences.get(DoubleKey.AutosensMax))
             }
         }
         var iobTH_reduction_ratio = 1.0
         var use_iobTH = false
         if (iobThresholdPercent != 100) {
-            iobTH_reduction_ratio = profile_percentage / 100.0 * exerciseRatio
+            iobTH_reduction_ratio = profile_percentage / 100.0 * sensitivityRatio
             use_iobTH = true
         }
         val iobTHtolerance = 130.0
@@ -376,8 +410,10 @@ open class OpenAPSAutoISFPlugin(
             smb_ratio = smbRatio,
             smb_max_range_extension = smbMaxRangeExtension,
             iob_threshold_percent = iobThresholdPercent,
+            activity_consoleLog = activityLog,
             auto_isf_consoleError = consoleError,
-            auto_isf_consoleLog = consoleLog
+            auto_isf_consoleLog = consoleLog,
+            activity = activity
         ).also {
             val determineBasalResult = apsResultProvider().with(it)
             // Preserve input data
@@ -471,7 +507,74 @@ open class OpenAPSAutoISFPlugin(
     fun convert_bg_to_units(value: Double, profile: OapsProfileAutoIsf): Double =
         if (profile.out_units == "mmol/L") value * Constants.MGDL_TO_MMOLL else value
 
-    suspend fun autoISF(profile: Profile): Double {
+    /** Autosens ratio of the last calculation, or 1.0 when autosens is disabled or not available. */
+    private suspend fun lastAutosensRatio(): Double {
+        if (!constraintsChecker.isAutosensModeEnabled().value()) return 1.0
+        return iobCobCalculator.getLastAutosensDataWithWaitForCalculationFinish("OpenAPSAutoISFPlugin")?.autosensResult?.ratio ?: 1.0
+    }
+
+    /**
+     * The activity monitor of AutoISF 3.2.1: the steps of the watch raise or lower the sensitivity.
+     *
+     * Only watch steps are used. The AutoISF fork also has the phone's own step counter (with a check that the
+     * phone is carried and a warm-up after the app starts) and a "Sleeping" automation state; those are not
+     * ported, so their branches are left out here.
+     */
+    fun activityMonitor(steps: MonitorSteps?, isTempTarget: Boolean, bg: Double, target_bg: Double, now: Int): Double {
+        val activityDetection = preferences.get(BooleanKey.ActivityMonitorDetection)
+        val activity_scale_factor = preferences.get(DoubleKey.ActivityScaleFactor)
+        val inactivity_scale_factor = preferences.get(DoubleKey.InactivityScaleFactor)
+        var activityRatio = 1.0
+        val ignore_inactivity_overnight = preferences.get(BooleanKey.ActivityMonitorOvernight)
+        val inactivity_idle_start = preferences.get(IntKey.ActivityMonitorIdleStart)
+        val inactivity_idle_end = preferences.get(IntKey.ActivityMonitorIdleEnd)
+
+        if (!activityDetection) {
+            consoleLog.add("Activity monitor disabled in settings")
+        } else if (isTempTarget) {
+            consoleLog.add("Activity monitor disabled: tempTarget")
+        } else if (steps == null) {
+            consoleLog.add("Activity monitor disabled: no steps from the watch in the last 10m")
+        } else {
+            val source = "watch"
+            if (((inactivity_idle_start > inactivity_idle_end && (now >= inactivity_idle_start || now < inactivity_idle_end))
+                    || (now >= inactivity_idle_start && now < inactivity_idle_end))
+                && steps.last60 <= 200 && ignore_inactivity_overnight) {
+                consoleLog.add("Activity monitor disabled inactivity detection: sleeping hours")
+            } else if (steps.last5 > 300 || steps.before5 > 300 || steps.before10 > 300 || steps.last30 > 1500 || steps.last60 > 2500) {
+                activityRatio = 1 - 0.3 * activity_scale_factor
+                consoleLog.add("Activity monitor detected activity ($source steps), sensitivity ratio: $activityRatio")
+            } else if (steps.last5 > 200 || steps.before5 > 200 || steps.before10 > 200
+                || steps.last30 > 500 || steps.last60 > 800) {
+                activityRatio = 1 - 0.15 * activity_scale_factor
+                consoleLog.add("Activity monitor detected partial activity ($source steps), sensitivity ratio: $activityRatio")
+            } else if (bg < target_bg && steps.last60 <= 200) {
+                consoleLog.add("Activity monitor disabled inactivity detection: bg < target")
+            } else if (steps.last60 < 50) {
+                activityRatio = 1 + 0.2 * inactivity_scale_factor
+                consoleLog.add("Activity monitor detected inactivity ($source steps), sensitivity ratio: $activityRatio")
+            } else if (steps.last60 <= 200) {
+                activityRatio = 1 + 0.1 * inactivity_scale_factor
+                consoleLog.add("Activity monitor detected partial inactivity ($source steps), sensitivity ratio: $activityRatio")
+            } else {
+                consoleLog.add("Activity monitor detected neutral state")
+            }
+        }
+        var activityMsg = "Activity Monitor json: {\"activity_scale_factor\":$activity_scale_factor,\"inactivity_scale_factor\":$inactivity_scale_factor"
+        activityMsg += ",\"recentSteps5Minutes\":${steps?.last5},\"recentSteps10Minutes\":${steps?.before5},\"recentSteps15Minutes\":${steps?.before10}"
+        activityMsg += ",\"recentSteps30Minutes\":${steps?.last30},\"recentSteps60Minutes\":${steps?.last60}"
+        activityMsg += ",\"activity_detection\":$activityDetection"
+        activityMsg += ",\"ignore_inactivity_overnight\":$ignore_inactivity_overnight,\"inactivity_idle_start\":$inactivity_idle_start,\"inactivity_idle_end\":$inactivity_idle_end}"
+        aapsLogger.debug(LTag.APS, activityMsg)
+        return activityRatio
+    }
+
+    /**
+     * @param autosensRatio the autosens ratio of this loop run, so the whole run uses one value. Null reads the
+     * last autosens result (for callers outside a run, like tests).
+     */
+    suspend fun autoISF(profile: Profile, autosensRatio: Double? = null, activity: ActivityState = ActivityState()): Double {
+        val autosensRatioOfRun = autosensRatio ?: lastAutosensRatio()
         val sens = profile.getProfileIsfMgdl()
         val glucose_status = glucoseStatusCalculatorAutoIsf.getGlucoseStatusData(allowOldData = false)
 
@@ -482,40 +585,34 @@ open class OpenAPSAutoISFPlugin(
             isTempTarget = true
             target_bg = hardLimits.verifyHardLimits(tempTarget.target(), CoreUiStrings.temp_target_value, HardLimits.LIMIT_TEMP_TARGET_BG)
         }
-        var sensitivityRatio: Double
-        var origin_sens = ""
-        val low_temptarget_lowers_sensitivity = preferences.get(BooleanKey.ApsAutoIsfLowTtLowersSens)
-        if (high_temptarget_raises_sensitivity && isTempTarget && Constants.isAboveNormalTarget(target_bg)
-            || low_temptarget_lowers_sensitivity && isTempTarget && Constants.isBelowNormalTarget(target_bg)
-        ) {
-            // w/ target 100, temp target 110 = .89, 120 = 0.8, 140 = 0.67, 160 = .57, and 200 = .44
-            // e.g.: Sensitivity ratio set to 0.8 based on temp target of 120; Adjusting basal from 1.65 to 1.35; ISF from 58.9 to 73.6
-            //sensitivityRatio = 2/(2+(target_bg-normalTarget)/40);
-            val halfBasalTarget = preferences.get(IntKey.ApsAutoIsfHalfBasalExerciseTarget)
-            val c = (halfBasalTarget - normalTarget).toDouble()
-            if (c * (c + target_bg - normalTarget) <= 0.0) {
-                sensitivityRatio = preferences.get(DoubleKey.AutosensMax)
-                // consoleError.add("Sensitivity decrease for temp target of $target_bg limited by Autosens_max; ")
-
-            } else {
-                sensitivityRatio = c / (c + target_bg - normalTarget)
-                // limit sensitivityRatio to profile.autosens_max (1.2x by default)
-                sensitivityRatio = min(sensitivityRatio, preferences.get(DoubleKey.AutosensMax))
+        // Activity result of this run, handed over by invoke() (not read back from the preferences)
+        val activityRatio = activity.ratio
+        val stepActivityDetected = activity.activityDetected
+        val stepInactivityDetected = activity.inactivityDetected
+        var sensitivityRatio = 1.0
+        val exerciseModeActive = high_temptarget_raises_sensitivity && isTempTarget && Constants.isAboveNormalTarget(target_bg)
+        val resistanceModeActive = preferences.get(BooleanKey.ApsAutoIsfLowTtLowersSens) && isTempTarget && Constants.isBelowNormalTarget(target_bg)
+        if (exerciseModeActive || resistanceModeActive || stepActivityDetected || stepInactivityDetected) {
+            if (exerciseModeActive || resistanceModeActive) {
+                val resistanceMax = min(1.5, preferences.get(DoubleKey.AutosensMax))
+                val c = (getHalfBasalExerciseTargetMgdl() - normalTarget).toDouble()
+                if (c * (c + target_bg - normalTarget) <= 0.0) {
+                    sensitivityRatio = resistanceMax
+                } else {
+                    sensitivityRatio = c / (c + target_bg - normalTarget)
+                }
+                sensitivityRatio = min(sensitivityRatio, resistanceMax)
                 sensitivityRatio = round(sensitivityRatio, 2)
-                origin_sens = " from low TT modifier"
-                // consoleError.add("Sensitivity ratio set to $sensitivityRatio based on temp target of $target_bg; ")
+            } else {
+                sensitivityRatio = activitySensitivityRatio(autosensRatioOfRun, activityRatio, stepActivityDetected, preferences.get(DoubleKey.AutosensMax))
             }
         } else {
-            var autosensResult = AutosensResult()
-
-            if (constraintsChecker.isAutosensModeEnabled().value()) {
-                iobCobCalculator.getLastAutosensDataWithWaitForCalculationFinish("OpenAPSAutoISFPlugin")?.also {
-                    autosensResult = it.autosensResult
-                }
-            } else autosensResult.sensResult = "autosens disabled"
-            sensitivityRatio = autosensResult.ratio
-            // consoleError.add("Autosens ratio: $sensitivityRatio; ")
+            sensitivityRatio = autosensRatioOfRun
         }
+        // One return for both cases; it also tells the compiler that glucose_status is not null below.
+        // (A second autosens lookup used to follow here. Its result was never used, and when it found no
+        // data it returned the plain profile ISF, without the activity / temp target ratio and unrounded.
+        // The run already has its autosens ratio, see autosensRatioOfRun.)
         if (!usingDynamicIsf() || !autoIsfWeights || glucose_status == null) {
             consoleError.add("autoISF weights disabled in Preferences")
             consoleError.add("----------------------------------")
@@ -523,16 +620,6 @@ open class OpenAPSAutoISFPlugin(
             consoleError.add("----------------------------------")
             return round(sens / sensitivityRatio, 1)
         }
-        val autosensResult = AutosensResult()
-
-        if (constraintsChecker.isAutosensModeEnabled().value()) {
-            val autosensData = iobCobCalculator.getLastAutosensDataWithWaitForCalculationFinish("OpenAPSAutoISFPlugin")
-            if (autosensData == null) {
-                rxBus.send(EventResetOpenAPSGui(rh.gs(ApsStrings.openaps_no_as_data)))
-                return sens
-            }
-            autosensData.autosensResult
-        } else autosensResult.sensResult = "autosens disabled"
 
         val dura05: Double = glucose_status.duraISFminutes
         val avg05: Double = glucose_status.duraISFaverage
@@ -600,7 +687,7 @@ open class OpenAPSAutoISFPlugin(
                 liftISF = bg_ISF * acce_ISF                                 // bg_ISF could become > 1 now
                 consoleError.add("bg_ISF adaptation lifted to ${round(liftISF, 2)} as bg accelerates already")
             }
-            final_ISF = withinISFlimits(liftISF, autoISF_min, maxISFReduction, sensitivityRatio, origin_sens, isTempTarget, high_temptarget_raises_sensitivity, target_bg)
+            final_ISF = withinISFlimits(liftISF, autoISF_min, maxISFReduction, sensitivityRatio, exerciseModeActive, resistanceModeActive, stepActivityDetected, stepInactivityDetected)
             return min(720.0, round(sens / final_ISF, 1))         // observe ISF maximum of 720(?)
         } else if (bg_ISF > 1.0) {
             sens_modified = true
@@ -653,7 +740,7 @@ open class OpenAPSAutoISFPlugin(
                 consoleError.add("strongest autoISF factor ${round(liftISF, 2)} weakened to ${round(liftISF * acce_ISF, 2)} as bg decelerates already")
                 liftISF = liftISF * acce_ISF
             }
-            final_ISF = withinISFlimits(liftISF, autoISF_min, maxISFReduction, sensitivityRatio, origin_sens, isTempTarget, high_temptarget_raises_sensitivity, target_bg)
+            final_ISF = withinISFlimits(liftISF, autoISF_min, maxISFReduction, sensitivityRatio, exerciseModeActive, resistanceModeActive, stepActivityDetected, stepInactivityDetected)
             return round(sens / final_ISF, 1)
         }
         consoleError.add("----------------------------------")
@@ -729,8 +816,8 @@ open class OpenAPSAutoISFPlugin(
     }
 
     fun withinISFlimits(
-        liftISF: Double, minISFReduction: Double, maxISFReduction: Double, sensitivityRatio: Double, origin_sens: String, temptargetSet: Boolean,
-        high_temptarget_raises_sensitivity: Boolean, target_bg: Double
+        liftISF: Double, minISFReduction: Double, maxISFReduction: Double, sensitivityRatio: Double,
+        exerciseModeActive: Boolean, resistanceModeActive: Boolean, stepActivityDetected: Boolean, stepInactivityDetected: Boolean
     ): Double {
         var liftISFlimited: Double = liftISF
         if (liftISF < minISFReduction) {
@@ -741,20 +828,35 @@ open class OpenAPSAutoISFPlugin(
             liftISFlimited = maxISFReduction
         }
         val finalISF: Double
-        var originSensFinal = origin_sens
-        if (high_temptarget_raises_sensitivity && temptargetSet && Constants.isAboveNormalTarget(target_bg)) {
-            finalISF = liftISFlimited * sensitivityRatio
-            originSensFinal = " including exercise mode impact"
-        } else if (liftISFlimited >= 1) {
-            finalISF = max(liftISFlimited, sensitivityRatio)
-            originSensFinal = if (liftISFlimited >= sensitivityRatio) "" else "from low TT modifier"
-        } else {
-            finalISF = min(liftISFlimited, sensitivityRatio)
-            if (liftISFlimited <= sensitivityRatio) {
-                originSensFinal = ""                                        // low TT lowers sensitivity dominates
+        var originSens = ""
+        when {
+            exerciseModeActive     -> {
+                finalISF = liftISFlimited * sensitivityRatio
+                originSens = "including exercise mode impact"
+            }
+            resistanceModeActive   -> {
+                finalISF = liftISFlimited * sensitivityRatio
+                originSens = "including resistance mode impact"
+            }
+            stepActivityDetected   -> {
+                finalISF = liftISFlimited * sensitivityRatio
+                originSens = "including activity detection impact"
+            }
+            stepInactivityDetected -> {
+                finalISF = liftISFlimited * sensitivityRatio
+                originSens = "including inactivity detection impact"
+            }
+            liftISFlimited >= 1    -> {
+                finalISF = max(liftISFlimited, sensitivityRatio)
+                if (liftISFlimited < sensitivityRatio) {
+                    originSens = "from low TT modifier"
+                }
+            }
+            else                   -> {
+                finalISF = min(liftISFlimited, sensitivityRatio)
             }
         }
-        consoleError.add("final ISF factor is ${round(finalISF, 2)} " + originSensFinal)
+        consoleError.add("final ISF factor is ${round(finalISF, 2)} " + originSens)
         consoleError.add("----------------------------------")
         consoleError.add("end AutoISF")
         consoleError.add("----------------------------------")
@@ -762,12 +864,18 @@ open class OpenAPSAutoISFPlugin(
     }
 
     fun loop_smb(microBolusAllowed: Boolean, profile: OapsProfileAutoIsf, iob_data_iob: Double, useIobTh: Boolean, iobThEffective: Double): String {
-        val iobThUser = preferences.get(IntKey.ApsAutoIsfIobThPercent)  //iobThresholdPercent
+        val iobThUser = preferences.get(IntKey.ApsAutoIsfIobThPercent)
         if (useIobTh) {
-            val iobThPercent = round(iobThEffective / profile.max_iob * 100.0, 0)
+            val iobThPercent: Double
+            if (profile.max_iob < 0.001) {
+                iobThPercent = 0.0
+                consoleLog.add("User setting iobTH disabled in LGS mode")
+            } else {
+                iobThPercent = round(iobThEffective / profile.max_iob * 100.0, 0)
+            }
             if (iobThPercent == iobThUser.toDouble()) {
                 consoleLog.add("User setting iobTH=$iobThUser% not modulated")
-            } else {
+            } else if (iobThPercent > 0.0) {
                 consoleLog.add("User setting iobTH=$iobThUser% modulated to ${iobThPercent.toInt()}% or ${round(iobThEffective, 2)}U")
                 consoleLog.add("  due to profile %, exercise mode or similar")
             }
@@ -897,6 +1005,7 @@ open class OpenAPSAutoISFPlugin(
                     DoubleKey.ApsAutoIsfMax,
                     DoubleKey.ApsAutoIsfBgAccelWeight,
                     DoubleKey.ApsAutoIsfBgBrakeWeight,
+                    IntKey.ApsAutoIsfParabolaMinMinutes,
                     DoubleKey.ApsAutoIsfLowBgWeight,
                     DoubleKey.ApsAutoIsfHighBgWeight,
                     DoubleKey.ApsAutoIsfPpWeight,
@@ -914,6 +1023,18 @@ open class OpenAPSAutoISFPlugin(
                     DoubleKey.ApsAutoIsfSmbDeliveryRatioBgRange,
                     DoubleKey.ApsAutoIsfSmbMaxRangeExtension,
                     BooleanKey.ApsAutoIsfSmbOnEvenTarget
+                )
+            ),
+            PreferenceSubScreenDef(
+                key = "activity_monitor",
+                title = KeysStrings.pref_title_aps_activity_detection,
+                items = listOf(
+                    BooleanKey.ActivityMonitorDetection,
+                    DoubleKey.ActivityScaleFactor,
+                    DoubleKey.InactivityScaleFactor,
+                    BooleanKey.ActivityMonitorOvernight,
+                    IntKey.ActivityMonitorIdleStart,
+                    IntKey.ActivityMonitorIdleEnd
                 )
             )
         ),

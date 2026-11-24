@@ -209,6 +209,18 @@ enum class BooleanKey(
         sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
     ),
     ApsUseAutoIsfWeights("openapsama_enable_autoISF", false, KeysStrings.pref_title_aps_use_autoisf_weights, KeysStrings.pref_summary_aps_use_autoisf_weights, defaultedBySM = true, sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)),
+
+    // AutoISF 3.2.1 activity monitor (watch steps)
+    ActivityMonitorDetection("activity_detection", false, KeysStrings.pref_title_aps_activity_detection, defaultedBySM = true, sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)),
+    ActivityMonitorOvernight(
+        "ignore_inactivity_overnight",
+        true,
+        KeysStrings.ignore_inactivity_overnight_title,
+        KeysStrings.ignore_inactivity_overnight_summary,
+        defaultedBySM = true,
+        dependency = ActivityMonitorDetection,
+        sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
+    ),
     ApsAutoIsfSmbOnEvenTarget(
         "Enable alternative activation of SMB always",
         false,

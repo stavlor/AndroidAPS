@@ -349,6 +349,31 @@ enum class DoubleKey(
         unitType = UnitType.DOUBLE_2,
         sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
     ),
+    // AutoISF 3.2.1 activity monitor: how strongly activity and inactivity change the sensitivity
+    ActivityScaleFactor(
+        key = "activity_scale_factor",
+        defaultValue = 1.0,
+        min = 0.0,
+        max = 1.5,
+        title = KeysStrings.activity_scale_factor_title,
+        summary = KeysStrings.activity_scale_factor_summary,
+        defaultedBySM = true,
+        dependency = BooleanKey.ActivityMonitorDetection,
+        unitType = UnitType.DOUBLE_2,
+        sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
+    ),
+    InactivityScaleFactor(
+        key = "inactivity_scale_factor",
+        defaultValue = 1.0,
+        min = 0.0,
+        max = 1.5,
+        title = KeysStrings.inactivity_scale_factor_title,
+        summary = KeysStrings.inactivity_scale_factor_summary,
+        defaultedBySM = true,
+        dependency = BooleanKey.ActivityMonitorDetection,
+        unitType = UnitType.DOUBLE_2,
+        sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)
+    ),
     ApsAutoIsfSmbMaxRangeExtension(
         key = "openapsama_smb_max_range_extension",
         defaultValue = 1.0,
