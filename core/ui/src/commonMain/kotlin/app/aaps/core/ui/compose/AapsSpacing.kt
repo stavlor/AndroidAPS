@@ -57,6 +57,6 @@ object AapsSpacing {
     val chipHeight = 35.dp
     val chipIconSize = 24.dp
 
-    /** Height of one segment of a step indicator bar, as in the CGM start wizards. */
-    val stepIndicatorHeight = 3.dp
+    // A small icon beside a label, as beside the IOB and COB names over their big numbers
+    val smallIconSize = 16.dp
 }
