@@ -328,8 +328,8 @@ class DataLayerListenerServiceWear : WearableListenerService() {
             // A tap opens the main menu, the screen the launcher opens. It opened ConfigurationActivity, which is
             // the system's watch face editor and needs the editor's intent: started without it, the watch app
             // crashed with "name is null" (Crashlytics 2026-11).
-            val intent = Intent(context, MainMenuActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+            val openIntent = Intent(context, MainMenuActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val open = PendingIntent.getActivity(context, 0, openIntent, PendingIntent.FLAG_IMMUTABLE)
             return NotificationCompat.Builder(context, FOREGROUND_CHANNEL_ID)
                 .setContentTitle(context.getString(R.string.datalayer_notification_title))
                 .setContentText(context.getString(R.string.datalayer_notification_text))
