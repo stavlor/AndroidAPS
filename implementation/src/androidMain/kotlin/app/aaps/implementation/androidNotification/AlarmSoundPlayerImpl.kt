@@ -58,7 +58,9 @@ class AlarmSoundPlayerImpl(
     private var player: MediaPlayer? = null
     private var currentSound: AlarmSound? = null
     private var currentOwner: String? = null
-    private var ramp: AlarmVolumeRamp? = null
+
+    /** The volume of the sound when "Gradually increase notification volume" is on. */
+    private val ramp = AlarmVolumeRamp()
 
     // Stable reference so a deferred start can be cancelled by doStop() during the channel-sound guard.
     private val startRunnable = Runnable { startMediaPlayer() }
@@ -112,7 +114,6 @@ class AlarmSoundPlayerImpl(
         }
         player = null
         currentOwner = null
-        ramp = null
     }
 
     private fun startMediaPlayer() {
@@ -144,10 +145,9 @@ class AlarmSoundPlayerImpl(
             afd.close()
             mp.isLooping = true
             if (preferences.get(BooleanKey.AlertIncreaseVolume)) {
-                val newRamp = AlarmVolumeRamp().also { it.start() }
-                ramp = newRamp
-                mp.setVolume(AlarmVolumeRamp.START_VOLUME, AlarmVolumeRamp.START_VOLUME)
-                handler.postDelayed(volumeRamp, newRamp.delayMillis())
+                val volume = ramp.start()
+                mp.setVolume(volume, volume)
+                handler.postDelayed(volumeRamp, AlarmVolumeRamp.FIRST_STEP_MS)
             } else {
                 mp.setVolume(1f, 1f)
             }
@@ -195,10 +195,9 @@ class AlarmSoundPlayerImpl(
 
     private val volumeRamp = object : Runnable {
         override fun run() {
-            val current = ramp ?: return
-            val volume = current.next()
+            val volume = ramp.next()
             player?.setVolume(volume, volume)
-            if (current.hasMore()) handler.postDelayed(this, current.delayMillis())
+            if (ramp.hasMore()) handler.postDelayed(this, ramp.delayMillis())
         }
     }
 }

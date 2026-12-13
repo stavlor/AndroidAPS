@@ -116,15 +116,15 @@ class IosAlarmSoundPlayer(
             return
         }
 
-        // Volume is set after the start, not before it: AVAudioPlayer did not start at volume 0, where
-        // Android's MediaPlayer does. The ramp no longer starts from silence, but setting the volume
-        // after the start is kept, so the player starts the same way it did before.
-        created.volume = if (ramping) AlarmVolumeRamp.START_VOLUME else 1f
+        // Set the volume after the start, not before it. AVAudioPlayer did not start at volume 0, and the ramp started
+        // there before #5705. The ramp starts higher now, but only this order was tested on a phone.
+        val ramp = AlarmVolumeRamp()
+        created.volume = if (ramping) ramp.start() else 1f
 
         player = created
         currentOwner = ownerTag
         aapsLogger.debug(LTag.NOTIFICATION, "Alarm ${sound.name} playing for $ownerTag, ramping=$ramping")
-        if (ramping) rampJob = scope.launch { runRamp(created) }
+        if (ramping) rampJob = scope.launch { runRamp(created, ramp) }
     }
 
     private fun doStop() {
@@ -137,14 +137,12 @@ class IosAlarmSoundPlayer(
         // whatever else the phone is playing twice per alarm instead of once.
     }
 
-    private suspend fun runRamp(target: AVAudioPlayer) {
-        val ramp = AlarmVolumeRamp()
-        ramp.start()
-        // The player already runs at AlarmVolumeRamp.START_VOLUME, so wait one step before the first rise.
+    /** Increases the volume of [target] along [ramp] until it is full. The caller started [ramp]. */
+    private suspend fun runRamp(target: AVAudioPlayer, ramp: AlarmVolumeRamp) {
+        delay(AlarmVolumeRamp.FIRST_STEP_MS)
         while (scope.isActive && ramp.hasMore() && player === target) {
-            delay(ramp.delayMillis())
-            if (player !== target) break
             target.volume = ramp.next()
+            delay(ramp.delayMillis())
         }
     }
 
