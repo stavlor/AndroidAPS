@@ -33,7 +33,7 @@ fun UserEntry.Sources.fromDb(): Sources =
         UserEntry.Sources.BG                  -> Sources.BG
         UserEntry.Sources.Aidex               -> Sources.Aidex
         UserEntry.Sources.Dexcom              -> Sources.Dexcom
-        UserEntry.Sources.DexcomOnePlus       -> Sources.DexcomOnePlus
+        UserEntry.Sources.DexcomG7            -> Sources.DexcomG7
         UserEntry.Sources.Eversense           -> Sources.Eversense
         UserEntry.Sources.Glimp               -> Sources.Glimp
         UserEntry.Sources.MM640g              -> Sources.MM640g
@@ -43,7 +43,6 @@ fun UserEntry.Sources.fromDb(): Sources =
         UserEntry.Sources.Glunovo             -> Sources.Glunovo
         UserEntry.Sources.Intelligo           -> Sources.Intelligo
         UserEntry.Sources.Xdrip               -> Sources.Xdrip
-        UserEntry.Sources.Libre3Native        -> Sources.Libre3Native
         UserEntry.Sources.Insulin             -> Sources.Insulin
         UserEntry.Sources.Ottai               -> Sources.Ottai
         UserEntry.Sources.SyaiTag             -> Sources.SyaiTag
@@ -125,7 +124,7 @@ fun Sources.toDb(): UserEntry.Sources =
         Sources.BG                  -> UserEntry.Sources.BG
         Sources.Aidex               -> UserEntry.Sources.Aidex
         Sources.Dexcom              -> UserEntry.Sources.Dexcom
-        Sources.DexcomOnePlus       -> UserEntry.Sources.DexcomOnePlus
+        Sources.DexcomG7            -> UserEntry.Sources.DexcomG7
         Sources.Eversense           -> UserEntry.Sources.Eversense
         Sources.Glimp               -> UserEntry.Sources.Glimp
         Sources.MM640g              -> UserEntry.Sources.MM640g
@@ -135,7 +134,6 @@ fun Sources.toDb(): UserEntry.Sources =
         Sources.Glunovo             -> UserEntry.Sources.Glunovo
         Sources.Intelligo           -> UserEntry.Sources.Intelligo
         Sources.Xdrip               -> UserEntry.Sources.Xdrip
-        Sources.Libre3Native        -> UserEntry.Sources.Libre3Native
         Sources.Ottai               -> UserEntry.Sources.Ottai
         Sources.SyaiTag             -> UserEntry.Sources.SyaiTag
         Sources.SiBionic            -> UserEntry.Sources.SiBionic

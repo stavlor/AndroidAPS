@@ -20,14 +20,12 @@ private val ADVANCED_FILTERING_SENSORS = setOf(
     SourceSensor.DEXCOM_UNKNOWN,
     SourceSensor.DEXCOM_G6,
     SourceSensor.DEXCOM_G7,
-    // Dexcom ONE+ / G7 read by the AAPS native plugin. The sensor filters internally, as above.
-    SourceSensor.DEXCOM_ONEPLUS_NATIVE,
     SourceSensor.LIBRE_2,
     SourceSensor.LIBRE_3,
-    // Libre 3 / 3 Plus read by the AAPS native plugin. The same sensor as LIBRE_3.
-    SourceSensor.LIBRE_3_NATIVE,
     SourceSensor.SYAI_TAG,
     SourceSensor.RANDOM,
+    SourceSensor.EVERSENSE_E3,
+    SourceSensor.EVERSENSE_365,
 )
 
 private val FLAT_BG_CHECK_SENSORS = setOf(

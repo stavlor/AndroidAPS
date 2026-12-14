@@ -236,22 +236,6 @@ class EventDataTest {
             assertThat(EventData.deserializeByte(it.serializeByte())).isEqualTo(it)
             assertThat(EventData.deserialize(it.serialize())).isEqualTo(it)
         }
-        EventData.CgmAlarm("URGENT_LOW", "Urgent low", "52 mg/dl ↓", 7, true).let {
-            assertThat(EventData.deserializeByte(it.serializeByte())).isEqualTo(it)
-            assertThat(EventData.deserialize(it.serialize())).isEqualTo(it)
-        }
-        EventData.CgmAlarmCancel("URGENT_LOW").let {
-            assertThat(EventData.deserializeByte(it.serializeByte())).isEqualTo(it)
-            assertThat(EventData.deserialize(it.serialize())).isEqualTo(it)
-        }
-        EventData.CgmAlarmAcknowledge("URGENT_LOW").let {
-            assertThat(EventData.deserializeByte(it.serializeByte())).isEqualTo(it)
-            assertThat(EventData.deserialize(it.serialize())).isEqualTo(it)
-        }
-        // A reading the watch took from the sensor keeps its flag through the watch's own store.
-        EventData.SingleBg(dataset = 0, 1, sgv = 2.0, high = 3.0, low = 4.0, fromSensor = true).let {
-            assertThat((EventData.deserializeByte(it.serializeByte()) as EventData.SingleBg).fromSensor).isTrue()
-        }
         // Running mode now rides the generic confirm path: Selected/Confirmed + the master-authored lines.
         EventData.RunningModeSelected(1, 2, 60).let {
             assertThat(EventData.deserializeByte(it.serializeByte())).isEqualTo(it)
@@ -363,24 +347,12 @@ class EventDataTest {
     }
 
     @Test
-    fun cgmAlarmMessagesRoundTrip() {
-        listOf(
-            EventData.CgmAlarm(id = "urgent_low", title = "Urgent low", message = "52 mg/dL", vibrationSeconds = 10, urgent = true),
-            EventData.CgmAlarm(id = "high", title = "High", message = "", vibrationSeconds = 0, urgent = false),
-            EventData.CgmAlarmCancel("urgent_low"),
-            EventData.CgmAlarmAcknowledge("signal_loss")
-        ).forEach {
-            assertThat(EventData.deserializeByte(it.serializeByte())).isEqualTo(it)
-            assertThat(EventData.deserialize(it.serialize())).isEqualTo(it)
-        }
-    }
-
-    @Test
     fun directToWatchMessagesSurviveBothWireFormats() {
         listOf(
             EventData.CgmWatchDirect(active = true, pairingCode = "1234", address = "AA:BB:CC:DD:EE:FF", serial = "SN1", sensorName = "DXCM12"),
             EventData.CgmWatchDirect(active = false),
             EventData.CgmWatchDirect(active = true, pairingCode = "1234", address = "AA:BB:CC:DD:EE:FF", sendReadings = true),
+            EventData.CgmWatchDirect(active = true, pairingCode = "1234", address = "AA:BB:CC:DD:EE:FF", pairingCerts = "AA.BB.CC"),
             EventData.CgmWatchReadings("AA:BB:CC:DD:EE:FF", listOf(EventData.CgmWatchReading(5L, 120.0, -1.5), EventData.CgmWatchReading(6L, 118.0)), sentAt = 7L),
             EventData.CgmWatchReadings("AA:BB:CC:DD:EE:FF", listOf(EventData.CgmWatchReading(5L, 120.0))),
             EventData.CgmWatchStatus(EventData.CgmWatchState.CONNECTED, address = "AA:BB:CC:DD:EE:FF", latestReadingAt = 5L, batteryRestricted = true),
@@ -392,19 +364,20 @@ class EventDataTest {
     }
 
     @Test
-    fun cgmAlarmMessagesDoNotChangeTheEncodingOfOlderMessages() {
-        // The CGM alarm messages are appended at the end of EventData. An older message must still
+    fun directToWatchMessagesDoNotChangeTheEncodingOfOlderMessages() {
+        // The direct-to-watch messages are appended at the end of EventData. An older message must still
         // decode to itself, and must not decode to one of the new ones.
         val old = EventData.AlarmStopped(5L)
         assertThat(EventData.deserializeByte(old.serializeByte())).isEqualTo(old)
         assertThat(EventData.deserialize(old.serialize())).isEqualTo(old)
-        assertThat(EventData.CgmAlarmCancel("x").serialize()).contains("CgmAlarmCancel")
+        assertThat(EventData.CgmWatchDirect(active = false).serialize()).contains("CgmWatchDirect")
     }
 
     @Test
-    fun directToWatchNeverPrintsThePairingCode() {
-        val message = EventData.CgmWatchDirect(active = true, pairingCode = "9876", address = "AA:BB")
+    fun directToWatchNeverPrintsThePairingCodeOrTheCertificates() {
+        val message = EventData.CgmWatchDirect(active = true, pairingCode = "9876", address = "AA:BB", pairingCerts = "c2VjcmV0")
         assertThat(message.toString()).doesNotContain("9876")
+        assertThat(message.toString()).doesNotContain("c2VjcmV0")
     }
 
     @Test

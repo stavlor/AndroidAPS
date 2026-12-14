@@ -15,19 +15,14 @@ package app.aaps.core.data.model
 enum class SourceSensor(val text: String, val aliases: Set<String> = emptySet()) {
     DEXCOM_UNKNOWN("Dexcom", setOf("AAPS-Dexcom", "Share Follow")),
     DEXCOM_G6("Dexcom G6", setOf("AAPS-DexcomG6", "G6 Native")),
-    DEXCOM_G7("Dexcom G7", setOf("AAPS-DexcomG7", "G7 Native", "G7")),
-
-    /** Dexcom ONE+ and G7, read directly over Bluetooth by the AAPS Dexcom ONE+ / G7 source plugin. */
-    DEXCOM_ONEPLUS_NATIVE("AAPS-DexcomOnePlus"),
+    // `AAPS-DexcomOnePlus` is what test builds of the AAPS Bluetooth driver for the G7 and ONE+ wrote.
+    DEXCOM_G7("Dexcom G7", setOf("AAPS-DexcomG7", "G7 Native", "G7", "AAPS-DexcomOnePlus")),
     LIBRE_1(
         "Libre1",
         setOf("Other App", "Network libre", "BlueReader", "Transmiter PL", "Blucon", "Tomato", "Rfduino", "LimiTTer", "Bubble", "Atom", "Glimp")
     ),
     LIBRE_2("Libre2", setOf("Libre2 Native")),
     LIBRE_3("Libre3", setOf("Li3")),
-
-    /** Libre 3, Libre 3 Plus and Libre Select, read directly over Bluetooth by the AAPS Libre 3 source plugin. */
-    LIBRE_3_NATIVE("AAPS-Libre3"),
     MEDTRUM_A6("Medtrum A6"),
     MEDTRUM_UNKNOWN("Medtrum", setOf("Medtrum Native")),
     MM_600_SERIES("MM600Series"),
@@ -56,6 +51,8 @@ enum class SourceSensor(val text: String, val aliases: Set<String> = emptySet())
     GLUTEC("Glutec", setOf("MQ")),
     GLUPRO("GluPro"),
     EVERSENSE("Eversense"),
+    EVERSENSE_E3("Eversense E3"),
+    EVERSENSE_365("Eversense 365"),
     // One sensor sold under two brands. AAPS already treats them as one: the broadcasts from both
     // apps go to the same worker, which has always stored this entry, and the plugin calls itself
     // "Syai/Ottai App". `Ottai` is only ever read, and is what Juggluco sends.

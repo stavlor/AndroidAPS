@@ -29,7 +29,7 @@ enum class Sources {
     BG,                 //From BG plugin => Add One Source per BG Source for Calibration or Sensor Change
     Aidex,
     Dexcom,
-    DexcomOnePlus,
+    DexcomG7,
     Eversense,
     Glimp,
     MM640g,
@@ -39,7 +39,6 @@ enum class Sources {
     Glunovo,
     Intelligo,
     Xdrip,
-    Libre3Native,
     Insulin,            //From Insulin plugin
     Ottai,              //From Ottai Plugin
     SyaiTag,

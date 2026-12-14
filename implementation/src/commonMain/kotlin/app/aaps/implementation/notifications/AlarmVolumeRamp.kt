@@ -1,20 +1,21 @@
 package app.aaps.implementation.notifications
 
+import app.aaps.implementation.notifications.AlarmVolumeRamp.Companion.STEPS
+import kotlin.math.ln
 import kotlin.math.pow
 
 /**
- * The volume curve of an AAPS alarm when "Gradually increase notification volume" is on.
- * The Android and the iOS player both use it.
+ * The rising volume of an AAPS alarm, as plain arithmetic. The sound players of Android and iOS use it.
  *
- * The alarm starts at [START_VOLUME], so the user hears it immediately. Then the volume goes up
- * once a second in equal steps in decibels, and it is full after [STEPS] steps (30 s). Equal
- * steps in decibels sound like an even rise to the ear.
+ * It is separate from the players, so a test can check it without an audio device. The two platforms share it, because
+ * an alarm must not become loud at a different rate on one of them.
  *
- * Upstream (#5705) also starts at 25 %, but it is full only after two minutes and stays under
- * 30 % for the first minute. This fork keeps the 30 s ramp, because many alarms were
- * acknowledged or replaced before they were loud.
+ * The volume starts at [START_VOLUME] and is full after two minutes. It rises slowly at first and fast at the end, and
+ * the time between the steps becomes shorter. So the alarm does not start with a shock, and an alarm that nobody
+ * answers becomes hard to miss.
  *
- * Kept apart from the players so that a test can check it without an audio device.
+ * Before #5705 the volume started at zero. After one minute it was only at 6 %, so the phone rang and the user could
+ * not hear it. The start at a quarter was decided on 2026-12-12.
  */
 internal class AlarmVolumeRamp {
 
@@ -30,31 +31,36 @@ internal class AlarmVolumeRamp {
 
     /** Goes one step up. Returns the volume of that step, in [START_VOLUME]..1f. */
     fun next(): Float {
-        if (level < STEPS) level++
-        return volumeAt(level)
+        level++
+        val percentage = 100.0.coerceAtMost(level / STEPS.toDouble() * 100)
+        val rise = 1 - (ln(1.0.coerceAtLeast(100.0 - percentage)) / ln(100.0))
+        return (START_VOLUME + (1 - START_VOLUME) * rise).toFloat()
     }
 
     /** True while there are more steps. When it is false, the alarm is at full volume. */
     fun hasMore(): Boolean = level < STEPS
 
-    /** The time before the next step, in milliseconds. */
-    fun delayMillis(): Long = STEP_MS
+    /**
+     * The time before the next step, in milliseconds.
+     *
+     * It becomes shorter with the square of the level. It has a minimum, so the last steps are not a stutter.
+     */
+    fun delayMillis(): Long =
+        MIN_DELAY_MS.coerceAtLeast(
+            BASE_DELAY_MS - ((level - 1).toDouble().pow(DELAY_DECREMENT_EXPONENT) * 1000).toLong()
+        )
 
     companion object {
 
-        /** A quarter of the full volume, the same start as upstream. */
+        /** A quarter of the full volume. The user can hear the alarm immediately, and it is not a shock. */
         const val START_VOLUME = 0.25f
 
-        const val STEPS = 30
-        const val STEP_MS = 1_000L
+        /** The time that the sound stays at [START_VOLUME], before the first step. */
+        const val FIRST_STEP_MS = 3_000L
 
-        /** The time that the sound stays at [START_VOLUME] before the first step. */
-        const val FIRST_STEP_MS = STEP_MS
-
-        /** The volume at [step]: [START_VOLUME] at 0, full at [STEPS], equal steps in dB between. */
-        fun volumeAt(step: Int): Float {
-            val share = step.coerceIn(0, STEPS).toDouble() / STEPS
-            return (START_VOLUME * (1.0 / START_VOLUME).pow(share)).toFloat().coerceAtMost(1f)
-        }
+        private const val STEPS = 40
+        private const val BASE_DELAY_MS = 15_000L
+        private const val MIN_DELAY_MS = 2_000L
+        private const val DELAY_DECREMENT_EXPONENT = 2.0
     }
 }

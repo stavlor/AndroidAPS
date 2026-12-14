@@ -1,6 +1,5 @@
 package app.aaps.implementation.notifications
 
-import kotlin.math.ln
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,19 +19,11 @@ class AlarmVolumeRampTest {
     fun `it can be heard from the first moment`() {
         val ramp = AlarmVolumeRamp()
 
-        assertEquals(AlarmVolumeRamp.START_VOLUME, ramp.start())
+        assertEquals(0.25f, ramp.start())
         assertEquals(0, ramp.level)
     }
 
-    /** An alarm must be heard from the start, but not at full volume. */
-    @Test
-    fun `it starts audible but not at full volume`() {
-        assertEquals(AlarmVolumeRamp.START_VOLUME, AlarmVolumeRamp.volumeAt(0), absoluteTolerance = 0.001f)
-        assertTrue(AlarmVolumeRamp.START_VOLUME >= 0.2f, "the start should be clearly audible")
-        assertTrue(AlarmVolumeRamp.START_VOLUME <= 0.5f, "the start should not be full volume")
-    }
-
-    /** The first step is small, so an alarm does not begin at full blast. */
+    /** Logarithmic, so the first steps are small - an alarm should not begin at full blast. */
     @Test
     fun `the first step is only a little louder`() {
         val ramp = AlarmVolumeRamp()
@@ -44,14 +35,31 @@ class AlarmVolumeRampTest {
         assertTrue(first < 0.3f, "the first step should still be quiet, was $first")
     }
 
+    /** How long a sleeping user has before the alarm is at its loudest. */
+    @Test
+    fun `it is at full volume after two minutes`() {
+        val ramp = AlarmVolumeRamp()
+        ramp.start()
+        var time = AlarmVolumeRamp.FIRST_STEP_MS
+        ramp.next()
+
+        while (ramp.hasMore()) {
+            time += ramp.delayMillis()
+            ramp.next()
+        }
+
+        assertEquals(119_000L, time)
+    }
+
     @Test
     fun `volume only ever rises`() {
         val ramp = AlarmVolumeRamp()
-        var previous = ramp.start()
+        ramp.start()
+        var previous = 0f
 
         while (ramp.hasMore()) {
             val next = ramp.next()
-            assertTrue(next > previous, "volume did not rise from $previous to $next at level ${ramp.level}")
+            assertTrue(next >= previous, "volume fell from $previous to $next at level ${ramp.level}")
             previous = next
         }
     }
@@ -68,45 +76,28 @@ class AlarmVolumeRampTest {
         assertEquals(1f, last, absoluteTolerance = 0.001f)
     }
 
-    /** Upstream takes about 2 minutes. A missed low must be loud well within a minute. */
+    /** Waits shrink as it climbs, so a missed alarm gets loud faster the longer it is ignored. */
     @Test
-    fun `it reaches full volume within 30 seconds`() {
+    fun `the wait between steps shrinks`() {
         val ramp = AlarmVolumeRamp()
         ramp.start()
-        var elapsedMs = AlarmVolumeRamp.FIRST_STEP_MS
         ramp.next()
-        while (ramp.hasMore()) {
-            elapsedMs += ramp.delayMillis()
-            ramp.next()
-        }
+        val early = ramp.delayMillis()
+        repeat(5) { ramp.next() }
+        val later = ramp.delayMillis()
 
-        assertTrue(elapsedMs <= 30_000L, "full volume only after $elapsedMs ms")
+        assertTrue(later < early, "delay did not shrink: $early then $later")
     }
 
-    /** Equal steps in decibels sound even to the ear: no long quiet stretch and no jump at the end. */
+    /** Floored, so the final steps do not turn into a stutter of volume changes. */
     @Test
-    fun `every step is the same size in decibels`() {
-        val ramp = AlarmVolumeRamp()
-        var previous = ramp.start()
-        val steps = mutableListOf<Double>()
-        while (ramp.hasMore()) {
-            val next = ramp.next()
-            steps.add(ln(next.toDouble() / previous))
-            previous = next
-        }
-
-        val first = steps.first()
-        steps.forEach { assertEquals(first, it, absoluteTolerance = 0.001) }
-    }
-
-    /** Calling next() after the end keeps full volume instead of running past it. */
-    @Test
-    fun `it stays at full volume after the last step`() {
+    fun `the wait never drops below the floor`() {
         val ramp = AlarmVolumeRamp()
         ramp.start()
-        repeat(AlarmVolumeRamp.STEPS + 5) { ramp.next() }
 
-        assertEquals(AlarmVolumeRamp.STEPS, ramp.level)
-        assertEquals(1f, ramp.next(), absoluteTolerance = 0.001f)
+        while (ramp.hasMore()) {
+            ramp.next()
+            assertTrue(ramp.delayMillis() >= 2_000L, "delay ${ramp.delayMillis()} at level ${ramp.level}")
+        }
     }
 }

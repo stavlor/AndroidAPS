@@ -162,7 +162,7 @@ data class UserEntry(
         BG,                 //From BG plugin => Add One Source per BG Source for Calibration or Sensor Change
         Aidex,
         Dexcom,
-        DexcomOnePlus,
+        DexcomG7,
         Eversense,
         Glimp,
         MM640g,
@@ -172,7 +172,6 @@ data class UserEntry(
         Glunovo,
         Intelligo,
         Xdrip,
-        Libre3Native,
         Insulin,            //From Insulin plugin
         LocalProfile,       //From LocalProfile plugin
         Loop,               //From Loop plugin

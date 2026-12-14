@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Direct-to-watch: the sensor link in the background, and the prompt for unrestricted battery use.
-         The Bluetooth permissions come with the :plugins:dexcom_oneplus manifest. -->
+         The Bluetooth permissions come with the :plugins:source:dexcomg7:driver manifest. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -30,7 +30,7 @@
 
     <!-- androidx.wear.watchfacepush requires minSdk 36; all usages are runtime-guarded by SDK checks -->
     <!-- The sensor driver modules need Android 12. Direct-to-watch checks the version and is not offered below it. -->
-    <uses-sdk tools:overrideLibrary="androidx.wear.tiles,androidx.wear.watchfacepush,app.aaps.plugins.dexcomoneplus,jamorham.libkeks" />
+    <uses-sdk tools:overrideLibrary="androidx.wear.tiles,androidx.wear.watchfacepush,app.aaps.plugins.dexcomg7.driver,jamorham.libkeks" />
 
     <!-- Package visibility for the pushed watchfaces, so the install state can be verified. Both
          faces, whichever one the slot holds: without its entry here getPackageInfo throws for an
@@ -943,9 +943,9 @@
         <receiver
             android:name=".alarm.PhoneAlarmReceiver"
             android:exported="false" />
-        <!-- The CGM alarms of the phone on the watch: Acknowledge on their notification, and its swipe -->
+        <!-- The low alarm the watch raises by itself with direct-to-watch: Silence on its notification, and its swipe -->
         <receiver
-            android:name=".alarm.CgmAlarmReceiver"
+            android:name=".watchdirect.WatchLowAlarmReceiver"
             android:exported="false" />
         <activity
             android:name="androidx.wear.activity.ConfirmationActivity"

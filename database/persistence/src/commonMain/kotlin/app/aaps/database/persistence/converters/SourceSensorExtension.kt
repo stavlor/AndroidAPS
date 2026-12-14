@@ -8,11 +8,9 @@ fun GlucoseValue.SourceSensor.fromDb(): SourceSensor =
         GlucoseValue.SourceSensor.DEXCOM_UNKNOWN    -> SourceSensor.DEXCOM_UNKNOWN
         GlucoseValue.SourceSensor.DEXCOM_G6         -> SourceSensor.DEXCOM_G6
         GlucoseValue.SourceSensor.DEXCOM_G7         -> SourceSensor.DEXCOM_G7
-        GlucoseValue.SourceSensor.DEXCOM_ONEPLUS_NATIVE -> SourceSensor.DEXCOM_ONEPLUS_NATIVE
         GlucoseValue.SourceSensor.LIBRE_1           -> SourceSensor.LIBRE_1
         GlucoseValue.SourceSensor.LIBRE_2           -> SourceSensor.LIBRE_2
         GlucoseValue.SourceSensor.LIBRE_3           -> SourceSensor.LIBRE_3
-        GlucoseValue.SourceSensor.LIBRE_3_NATIVE    -> SourceSensor.LIBRE_3_NATIVE
         GlucoseValue.SourceSensor.MEDTRUM_A6        -> SourceSensor.MEDTRUM_A6
         GlucoseValue.SourceSensor.MEDTRUM_UNKNOWN   -> SourceSensor.MEDTRUM_UNKNOWN
         GlucoseValue.SourceSensor.MM_600_SERIES     -> SourceSensor.MM_600_SERIES
@@ -32,6 +30,8 @@ fun GlucoseValue.SourceSensor.fromDb(): SourceSensor =
         GlucoseValue.SourceSensor.ANYTIME           -> SourceSensor.ANYTIME
         GlucoseValue.SourceSensor.GLUTEC            -> SourceSensor.GLUTEC
         GlucoseValue.SourceSensor.GLUPRO            -> SourceSensor.GLUPRO
+        GlucoseValue.SourceSensor.EVERSENSE_E3 -> SourceSensor.EVERSENSE_E3
+        GlucoseValue.SourceSensor.EVERSENSE_365 -> SourceSensor.EVERSENSE_365
         GlucoseValue.SourceSensor.EVERSENSE         -> SourceSensor.EVERSENSE
         GlucoseValue.SourceSensor.SYAI_TAG          -> SourceSensor.SYAI_TAG
         GlucoseValue.SourceSensor.INSTARA           -> SourceSensor.INSTARA
@@ -50,11 +50,9 @@ fun SourceSensor.toDb(): GlucoseValue.SourceSensor =
         SourceSensor.DEXCOM_UNKNOWN    -> GlucoseValue.SourceSensor.DEXCOM_UNKNOWN
         SourceSensor.DEXCOM_G6         -> GlucoseValue.SourceSensor.DEXCOM_G6
         SourceSensor.DEXCOM_G7         -> GlucoseValue.SourceSensor.DEXCOM_G7
-        SourceSensor.DEXCOM_ONEPLUS_NATIVE -> GlucoseValue.SourceSensor.DEXCOM_ONEPLUS_NATIVE
         SourceSensor.LIBRE_1           -> GlucoseValue.SourceSensor.LIBRE_1
         SourceSensor.LIBRE_2           -> GlucoseValue.SourceSensor.LIBRE_2
         SourceSensor.LIBRE_3           -> GlucoseValue.SourceSensor.LIBRE_3
-        SourceSensor.LIBRE_3_NATIVE    -> GlucoseValue.SourceSensor.LIBRE_3_NATIVE
         SourceSensor.MEDTRUM_A6        -> GlucoseValue.SourceSensor.MEDTRUM_A6
         SourceSensor.MEDTRUM_UNKNOWN   -> GlucoseValue.SourceSensor.MEDTRUM_UNKNOWN
         SourceSensor.MM_600_SERIES     -> GlucoseValue.SourceSensor.MM_600_SERIES
@@ -74,6 +72,8 @@ fun SourceSensor.toDb(): GlucoseValue.SourceSensor =
         SourceSensor.ANYTIME           -> GlucoseValue.SourceSensor.ANYTIME
         SourceSensor.GLUTEC            -> GlucoseValue.SourceSensor.GLUTEC
         SourceSensor.GLUPRO            -> GlucoseValue.SourceSensor.GLUPRO
+        SourceSensor.EVERSENSE_E3 -> GlucoseValue.SourceSensor.EVERSENSE_E3
+        SourceSensor.EVERSENSE_365 -> GlucoseValue.SourceSensor.EVERSENSE_365
         SourceSensor.EVERSENSE         -> GlucoseValue.SourceSensor.EVERSENSE
         SourceSensor.SYAI_TAG          -> GlucoseValue.SourceSensor.SYAI_TAG
         SourceSensor.INSTARA           -> GlucoseValue.SourceSensor.INSTARA
