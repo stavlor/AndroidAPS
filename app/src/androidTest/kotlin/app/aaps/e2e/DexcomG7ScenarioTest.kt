@@ -17,9 +17,11 @@ import app.aaps.plugins.dexcomg7.compose.DexcomG7StatusState
 import app.aaps.plugins.dexcomg7.compose.DexcomG7StatusViewModel
 import app.aaps.plugins.dexcomg7.di.DexcomG7Accessors
 import app.aaps.plugins.dexcomg7.keys.DexcomG7LongKey
+import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Test
 import org.junit.runner.RunWith
 
 /** The CGM scenarios with the emulated Dexcom G7 / ONE+. A sensor is one piece with its transmitter. */
@@ -27,6 +29,43 @@ import org.junit.runner.RunWith
 class DexcomG7ScenarioTest : AbstractCgmScenarioTest() {
 
     override fun cgmUnderTest(): CgmUnderTest = DexcomG7UnderTest()
+
+    /**
+     * A running 10-day sensor says how long it lasts. It closes the link about 3 s after the backfill and does not
+     * answer 0x52 after it, so the driver must ask before the backfill.
+     */
+    @Test
+    fun aRunningSensorSaysHowLongItLasts() {
+        scenario.bringUp()
+        scenario.pair()
+        assertThat(awaitSessionLengthSeconds()).isEqualTo(TEN_DAY_SESSION_SECONDS)
+    }
+
+    /** A new G7 15-day sensor says how long it lasts while it warms up. Field log of 2026-12-16: it was kept as a 10-day one. */
+    @Test
+    fun aNew15DaySensorSaysHowLongItLasts() {
+        scenario.bringUp()
+        scenario.startNewSensor()
+        assertThat(awaitSessionLengthSeconds()).isEqualTo(FIFTEEN_DAY_SESSION_SECONDS)
+    }
+
+    /** What the sensor in use said about its session (0x52), grace period included, as the status screen has it. */
+    private fun awaitSessionLengthSeconds(): Long? {
+        var lengthMs: Long? = null
+        scenario.withViewModel(DexcomG7StatusViewModel::class.java) { status ->
+            lengthMs = runBlocking { withTimeoutOrNull(SESSION_LENGTH_TIMEOUT) { status.input.first { it?.sensor?.sessionLengthMs != null } } }?.sensor?.sessionLengthMs
+        }
+        return lengthMs?.div(1000L)
+    }
+
+    private companion object {
+
+        const val SESSION_LENGTH_TIMEOUT = 90_000L
+
+        /** 10.5 and 15.5 days: the real answers of the two sensors, see the driver's `G7ExtendedVersionRx`. */
+        const val TEN_DAY_SESSION_SECONDS = 907_200L
+        const val FIFTEEN_DAY_SESSION_SECONDS = 1_339_200L
+    }
 }
 
 private class DexcomG7UnderTest : CgmUnderTest {
@@ -76,11 +115,19 @@ private class DexcomG7UnderTest : CgmUnderTest {
         return refused
     }
 
-    /** [DexcomG7AlertRaiser] waits until the problem is old enough. The time it began is kept in the settings. */
+    /**
+     * [DexcomG7AlertRaiser] waits until the problem is old enough. The time it began is kept in the settings. The driver
+     * forgets that time when it takes the start of the session from the sensor, some moments after the pairing: then the
+     * time is the one of now again, so it is set back until the alert is there.
+     */
     override fun endAlertDelay(scenario: CgmScenario) {
         val preferences = testGraphs.preferences
         scenario.awaitTrue("the driver has seen the problem", READING_TIMEOUT) { preferences.get(DexcomG7LongKey.SensorIssueSince) > 0L }
-        preferences.put(DexcomG7LongKey.SensorIssueSince, System.currentTimeMillis() - DexcomG7AlertRaiser.ISSUE_DELAY_MS)
+        scenario.awaitValue(ALERT_TIMEOUT) {
+            val oldEnough = System.currentTimeMillis() - DexcomG7AlertRaiser.ISSUE_DELAY_MS
+            if (preferences.get(DexcomG7LongKey.SensorIssueSince) > oldEnough) preferences.put(DexcomG7LongKey.SensorIssueSince, oldEnough)
+            testGraphs.alerts.active.value.firstOrNull { it.source == alertSource }
+        }
     }
 
     private companion object {
@@ -88,6 +135,9 @@ private class DexcomG7UnderTest : CgmUnderTest {
         const val ANSWER_TIMEOUT = 90_000L
         const val READING_TIMEOUT = 420_000L
         const val STATUS_TIMEOUT = 5_000L
+
+        /** The driver checks its alerts about every minute. */
+        const val ALERT_TIMEOUT = 180_000L
 
         val NO_ACTIONS = DexcomG7StatusActions(
             onOpenStart = {}, onOpenPresoak = {}, onChangeCode = {}, onRetry = {}, onShowPresoak = {}, onOpenLog = {}
