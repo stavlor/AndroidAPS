@@ -1,25 +1,25 @@
 package app.aaps.plugins.dexcomg7
 
 import app.aaps.core.interfaces.rx.bus.RxBus
+import app.aaps.core.interfaces.source.emulator.CgmEmulatorControl
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.plugins.dexcomg7.driver.G7CgmDriver
 import app.aaps.plugins.dexcomg7.driver.G7CompetingApps
 import app.aaps.plugins.dexcomg7.driver.G7GlucoseWatcher
 import app.aaps.plugins.dexcomg7.driver.G7InstalledApps
-import app.aaps.plugins.dexcomg7.driver.G7WarmupState
 import app.aaps.plugins.dexcomg7.driver.identity.G7SensorStore
 import app.aaps.plugins.dexcomg7.driver.pairing.G7PairingCertsStore
 import app.aaps.plugins.dexcomg7.driver.scan.G7BleScanner
-import app.aaps.plugins.dexcomg7.driver.session.G7BondRepairState
+import app.aaps.plugins.dexcomg7.driver.session.G7AuthRefusalStore
 
 /**
  * Everything [DexcomG7Plugin] needs from the phone it runs on.
  *
  * The plugin keeps the sensor slots, the pre-soak rules, the promotion gates and the ingest path.
- * What needs an Android `Context` is asked here: the driver registry, how the start and warm-up
- * screens are opened, where the driver log is read from, the foreground service and the status-bar
- * notification. Each of those is named one by one, the same way `G7Platform` names what the driver needs, so the plugin never has to
- * know what a `Context` is and the tests can replace the host with a fake.
+ * What needs an Android `Context` is asked here: the driver registry, the Bluetooth permission,
+ * where the driver log is read from and the foreground service. Each of those is named one by one, the same way
+ * `G7Platform` names what the driver needs, so the plugin never has to know what a `Context` is and the tests can
+ * replace the host with a fake.
  *
  * ⚠️ Nothing here may answer with something that pretends to work. A CGM plugin that is switched on
  * and quietly never produces a reading is read by the dosing engine as "no glucose", which is not
@@ -45,6 +45,9 @@ interface DexcomG7Host {
 
     /** The certificate parts a new sensor asks for. One store for both sensor slots. */
     fun pairingCertsStore(): G7PairingCertsStore
+
+    /** How often each sensor has refused us. One store for both sensor slots. */
+    fun refusalStore(): G7AuthRefusalStore
 
     /** Key-value file namespace of the pre-soak slot, so both slots keep their own identity. */
     val stagingNamespace: String
@@ -81,28 +84,6 @@ interface DexcomG7Host {
      */
     fun setSessionServiceWanted(wanted: Boolean)
 
-    /** Show the live warm-up / reconnect state where the user can see it. */
-    fun showWarmup(state: G7WarmupState)
-
-    /** Take the warm-up display down. */
-    fun cancelWarmupNotification()
-
-    /** Tell the user about a problem that happened while they were not looking. */
-    fun alert(message: String)
-
-    /**
-     * Show that the loop runs only on the watch's readings since [sinceMs], or take it down (null).
-     * A silent notice, shown again at screen on, see [DexcomG7Feed.WATCH_ONLY_REMIND_MS].
-     */
-    fun showWatchOnly(sinceMs: Long?) {}
-
-    /**
-     * Show, update or take down the silent notice of a stale Android bond, see `G7BondRepair`.
-     * The status screen shows the same state with its Repair button, so a host without
-     * notifications (a test host) loses nothing the user needs.
-     */
-    fun showBondRepair(state: G7BondRepairState) {}
-
     /**
      * How direct-to-watch messages reach a watch, or null when this host has no watch link.
      *
@@ -112,15 +93,15 @@ interface DexcomG7Host {
     fun watchTransport(rxBus: RxBus): DexcomG7WatchTransport? = null
 
     /**
-     * A scanner for the setup screens to drive themselves, separate from the driver's own.
+     * A scanner for the start wizard to drive itself, separate from the driver's own.
      *
-     * The start screen lists what is in range so the user can pick their sensor, which is a
+     * The wizard lists what is in range so the user can pick their sensor, which is a
      * different job from the driver's pre-connect wait for one known MAC.
      */
     fun screenScanner(): G7BleScanner
 
     /**
-     * Tells which other apps are installed, for the start screen's warning about apps that fight
+     * Tells which other apps are installed, for the start wizard's warning about apps that fight
      * with us for the sensor (see [G7CompetingApps]).
      *
      * Null on a phone that cannot tell: then the warning is absent, never a "none found" it does
@@ -137,15 +118,25 @@ interface DexcomG7Host {
      */
     fun bluetoothOn(): Boolean = true
 
-    /**
-     * The screens of this plugin that the status screen opens through the host. [START] starts the
-     * sensor that feeds the loop, [START_PRESOAK] a pre-soak sensor; each locks the Start screen on
-     * its own slot, so the wrong kind of sensor cannot be started by accident.
-     */
-    enum class Screen { START, START_PRESOAK, WARMUP }
+    /** The test hooks of the emulated sensors, or null: the sensors are real. */
+    val emulatorControl: CgmEmulatorControl? get() = null
 
-    /** Opens [screen]. */
-    fun openScreen(screen: Screen)
+    /**
+     * An emulated sensor that no phone has paired with yet.
+     *
+     * @param isNew it was just applied and warms up first. Else it has run for days and has readings at once.
+     * @param applicatorCode what the camera would read from its applicator: the code and the serial number
+     */
+    data class EmulatedSensor(val name: String, val isNew: Boolean, val applicatorCode: String)
+
+    /**
+     * The emulated sensors that can be started, one of each kind, in place of an applicator to scan. Empty when the
+     * sensors are real.
+     */
+    fun emulatedSensors(): List<EmulatedSensor> = emptyList()
+
+    /** False when the user has to allow Bluetooth before a sensor can be searched for. */
+    fun bluetoothAllowed(): Boolean = true
 
     /**
      * What the log screen shows.

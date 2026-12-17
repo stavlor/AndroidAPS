@@ -1,20 +1,15 @@
 package app.aaps.plugins.dexcomg7.compose
 
-import androidx.compose.runtime.Composable
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.keys.interfaces.TextRef.Companion.withArgs
-import app.aaps.core.ui.compose.stringResource
 import app.aaps.plugins.dexcomg7.DexcomG7Strings
 import app.aaps.plugins.dexcomg7.driver.G7WarmupState
 import app.aaps.plugins.dexcomg7.driver.pairing.G7PairingCerts
 import app.aaps.plugins.dexcomg7.driver.session.G7AuthRefusalPolicy
 
 /**
- * Localized labels for ONE+ Status / Warm-up screens.
+ * Localized labels for the status screen.
  * Driver [G7WarmupState.message] codes stay English for logcat; UI maps them here.
- *
- * The [TextRef] forms are for code outside Compose (the status state builder), the Composable
- * forms for the screens. Both give the same text.
  */
 object DexcomG7UiLabels {
 
@@ -28,9 +23,6 @@ object DexcomG7UiLabels {
         G7WarmupState.Phase.FAILED -> DexcomG7Strings.dexcom_g7_phase_failed
     }
 
-    @Composable
-    fun phaseLabel(phase: G7WarmupState.Phase): String = stringResource(phaseLabelRef(phase))
-
     /** The driver's messages of a normal round: the link closes after a reading and opens for the next. */
     private val ROUTINE_MESSAGES = setOf("egv_loop_exit", "waiting_for_next_adv", "waiting_for_adv")
 
@@ -41,6 +33,12 @@ object DexcomG7UiLabels {
      */
     fun isRoutineMessage(raw: String?): Boolean =
         raw != null && (raw in ROUTINE_MESSAGES || raw.startsWith("connect_attempt_"))
+
+    /** The sensor did not accept the phone, and the driver waits before it asks again. */
+    fun isRefusalPause(raw: String?): Boolean = raw?.startsWith(G7AuthRefusalPolicy.MESSAGE_PAUSED) == true
+
+    /** The sensor did not accept the phone, whether the driver waits or has given up. Another code can be the cure. */
+    fun isRefused(raw: String?): Boolean = isRefusalPause(raw) || raw?.startsWith(G7AuthRefusalPolicy.MESSAGE_LOCKED) == true
 
     /**
      * Maps driver/log message codes to user-facing copy. Unknown technical codes are not shown raw.
@@ -73,7 +71,4 @@ object DexcomG7UiLabels {
             else -> DexcomG7Strings.dexcom_g7_status_message_generic
         }
     }
-
-    @Composable
-    fun userMessage(raw: String?): String = stringResource(userMessageRef(raw))
 }

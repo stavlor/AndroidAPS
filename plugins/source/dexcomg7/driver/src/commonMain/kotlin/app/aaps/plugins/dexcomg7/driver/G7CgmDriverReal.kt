@@ -16,7 +16,9 @@ import app.aaps.plugins.dexcomg7.driver.scan.G7BleScannerStub
 import app.aaps.plugins.dexcomg7.driver.scan.G7ScanListener
 import app.aaps.plugins.dexcomg7.driver.scan.G7ScanResult
 import app.aaps.plugins.dexcomg7.driver.session.G7AuthRefusalLedger
+import app.aaps.plugins.dexcomg7.driver.session.G7AuthRefusalLedgerInMemory
 import app.aaps.plugins.dexcomg7.driver.session.G7AuthRefusalPolicy
+import app.aaps.plugins.dexcomg7.driver.session.G7AuthRefusalStore
 import app.aaps.plugins.dexcomg7.driver.session.G7AuthRefusals
 import app.aaps.plugins.dexcomg7.driver.session.G7BleSession
 import app.aaps.plugins.dexcomg7.driver.session.G7BleSessionSkeleton
@@ -46,14 +48,14 @@ internal object G7CgmDriverResumePolicy {
      * for good (field log 26/11/2026: "auto-resume skipped — stored session incomplete" while the
      * watch still read the sensor). The resumed session does the same full pairing.
      *
-     * @param refusals this slot's refusals in a row
+     * @param refusals the refusals in a row of the stored sensor
      */
     fun canResume(storedSession: G7StoredSession?, refusals: G7AuthRefusals = G7AuthRefusals()): Boolean {
         if (storedSession == null) return false
         val mac = storedSession.lastMac
         if (mac.isNullOrBlank() || !G7SessionStart.isValidPairingCode(storedSession.identity.pin)) return false
         val hasKey = storedSession.sharedKey?.size == SHARED_KEY_SIZE
-        val lostKeyToRefusal = refusals.count > 0 && refusals.lastWithSavedKey && refusals.address.equals(mac, ignoreCase = true)
+        val lostKeyToRefusal = refusals.count > 0 && refusals.lastWithSavedKey
         return hasKey || lostKeyToRefusal
     }
 
@@ -140,6 +142,19 @@ class G7CgmDriverReal(
     private var operationGeneration = 0L
     private var resumeQueued = false
 
+    /**
+     * A sensor the user started waits for its turn on [bleExecutor]: the session before it needs up to half a minute to
+     * end. There is no session in that time, but the driver is not idle.
+     */
+    @Volatile
+    private var connectQueued = false
+
+    /**
+     * How the last session failed, until the next start or stop. The session itself is let go at once, and without
+     * this the screens would say "idle" and not what the user has to do.
+     */
+    private var lastFailure: G7WarmupState? = null
+
     @Volatile
     private var bleExecutor: G7BleExecutor = g7BleExecutor()
 
@@ -211,7 +226,7 @@ class G7CgmDriverReal(
 
     /**
      * The last value written to the sensor of this slot. Read from the slot store on every call,
-     * never kept here: the store ties it to the sensor's MAC, and the start screen and a promotion
+     * never kept here: the store ties it to the sensor's MAC, and the start wizard and a promotion
      * change that sensor without telling this instance.
      */
     private fun sentCalibration(): G7SentCalibration? = runCatching { sensorStore?.loadCalibration() }.getOrNull()
@@ -336,6 +351,7 @@ class G7CgmDriverReal(
         this.platform = platform
         val store = storeFor(platform, storeNamespace)
         sensorStore = store
+        refusalLedger = G7AuthRefusalStore(platform.sensorPrefs(G7AuthRefusalStore.PREFS_FILE))
         scanner = platform.scanner(hint = store.load(), slot = slot)
         // The OEM profiles are tuned for phones. A watch takes the generic one, with a longer autoConnect.
         profile = if (watchMode) DeviceProfileRegistry.Watch else DeviceProfileRegistry.resolve()
@@ -365,7 +381,7 @@ class G7CgmDriverReal(
     }
 
     fun saveIdentity(identity: G7SensorIdentity) {
-        // Only the start screen calls this, right before a new connect: a new sensor or a new code.
+        // Only the start wizard calls this, right before a new connect: a new sensor or a new code.
         dropPendingCalibration("new sensor identity")
         lastReading = null
         sensorStore?.saveIdentity(identity)
@@ -401,9 +417,10 @@ class G7CgmDriverReal(
      * replaced this one while its thread was ending, and the old session must not release the newer
      * one.
      */
-    private fun releaseSessionIfCurrent(generation: Long, ended: G7BleSession) {
+    private fun releaseSessionIfCurrent(generation: Long, ended: G7BleSession, failure: G7WarmupState? = null) {
         lifecycleLock.withLock {
             if (generation != operationGeneration || session !== ended) return
+            lastFailure = failure ?: ended.warmupState().takeIf { it.phase == G7WarmupState.Phase.FAILED }
             session = null
             resumeQueued = false
         }
@@ -430,22 +447,12 @@ class G7CgmDriverReal(
 
     private val refusalPolicy = G7AuthRefusalPolicy()
 
-    /**
-     * The refusal count of the slot this instance owns **right now**, read and written through the
-     * live [sensorStore] for the same reason as [savedSharedKey]: a promotion rebinds the store
-     * under a running link.
-     */
-    private val refusalLedger = object : G7AuthRefusalLedger {
-        override fun load(): G7AuthRefusals = sensorStore?.loadAuthRefusals() ?: G7AuthRefusals()
-
-        override fun save(refusals: G7AuthRefusals) {
-            sensorStore?.saveAuthRefusals(refusals)
-        }
-    }
+    /** The refusals of each sensor, one file for both slots. See [G7AuthRefusalStore]. */
+    private var refusalLedger: G7AuthRefusalLedger = G7AuthRefusalLedgerInMemory()
 
     /** True when the stored sensor refused us so often that only the user may start it again. */
     private fun refusedTooOften(address: String): Boolean =
-        refusalPolicy.decide(refusalLedger.load(), address, Clock.System.now().toEpochMilliseconds()) ==
+        refusalPolicy.decide(refusalLedger.load(address), Clock.System.now().toEpochMilliseconds()) ==
             G7AuthRefusalPolicy.Decision.Locked
 
     override fun addWatcher(watcher: G7GlucoseWatcher) {
@@ -500,22 +507,16 @@ class G7CgmDriverReal(
             val previous = session
             session = null
             resumeQueued = false
+            connectQueued = true
+            lastFailure = null
             Triple(previous, newGeneration, bleExecutor)
         }
         previousSession?.stop("superseded")
         // A new pairing is a new sensor, or a new session on it.
         dropPendingCalibration("new pairing")
         lastReading = null
-        // The user pressed Connect. Another code or another sensor starts the refusal count again;
-        // the same pair gets one more try, still not sooner than the pause. See G7AuthRefusalPolicy.
-        val previousPin = sensorStore?.load()?.identity?.pin
-        refusalLedger.save(
-            refusalPolicy.afterUserStart(
-                refusals = refusalLedger.load(),
-                address = deviceAddress,
-                codeChanged = previousPin == null || previousPin != pairingCode,
-            ),
-        )
+        // The user pressed Connect: a corrected code need not wait for the pause. See G7AuthRefusalPolicy.
+        refusalLedger.save(deviceAddress, refusalPolicy.afterUserStart(refusalLedger.load(deviceAddress), pairingCode))
         sensorStore?.saveIdentity(
             G7SensorIdentity(
                 pin = pairingCode,
@@ -537,31 +538,33 @@ class G7CgmDriverReal(
                 executor.execute {
                     val created = lifecycleLock.withLock {
                         if (generation != operationGeneration) return@execute
+                        connectQueued = false
                         createSession(
                             deviceAddress = deviceAddress,
                             requestNewSensorStart = true,
                             generation = generation,
                         ).also { session = it }
                     }
+                    var failure: G7WarmupState? = null
                     try {
                         created.startWithPairingCode(deviceAddress, pairingCode)
                     } catch (t: Throwable) {
                         G7Log.e("${G7LogMarkers.ERROR}: [$slot] ${t.message}", t)
+                        val failed = G7WarmupState(phase = G7WarmupState.Phase.FAILED, message = t.message)
+                        failure = failed
                         watchersSnapshot().forEach {
                             it.onError(t.message ?: "G7_CONNECT_FAILED", fatal = false)
-                            it.onWarmup(
-                                G7WarmupState(
-                                    phase = G7WarmupState.Phase.FAILED,
-                                    message = t.message,
-                                ),
-                            )
+                            it.onWarmup(failed)
                         }
                     } finally {
-                        releaseSessionIfCurrent(generation, created)
+                        releaseSessionIfCurrent(generation, created, failure)
                     }
                 }
             }
         } catch (t: Throwable) {
+            lifecycleLock.withLock {
+                if (generation == operationGeneration) connectQueued = false
+            }
             G7Log.e(
                 "${G7LogMarkers.ERROR}: [$slot] connect queue ${t.message}",
                 t,
@@ -578,7 +581,8 @@ class G7CgmDriverReal(
      */
     override fun resumeStoredSession(): Boolean {
         val stored = sensorStore?.load()
-        if (!G7CgmDriverResumePolicy.canResume(stored, refusalLedger.load())) {
+        val refusals = stored?.lastMac?.let { refusalLedger.load(it) } ?: G7AuthRefusals()
+        if (!G7CgmDriverResumePolicy.canResume(stored, refusals)) {
             G7Log.i(
                 "${G7LogMarkers.SESSION}: [$slot] auto-resume skipped — stored session incomplete",
             )
@@ -589,7 +593,7 @@ class G7CgmDriverReal(
         if (refusedTooOften(deviceAddress)) {
             G7Log.w(
                 "${G7LogMarkers.SESSION}: [$slot] auto-resume skipped — the sensor refused us " +
-                    "${refusalLedger.load().count} times in a row; the user has to start it again",
+                    "${refusals.count} times in a row; the user has to start it again",
             )
             return false
         }
@@ -604,13 +608,15 @@ class G7CgmDriverReal(
         val pairingCode = stored.identity.pin
         // One result from the lock, see connect(): `withLock` declares no callsInPlace contract.
         val (generation, executor) = lifecycleLock.withLock {
-            if (resumeQueued || session != null) {
+            // A queued connect is the sensor the user has just started: a resume must not take its place.
+            if (resumeQueued || connectQueued || session != null) {
                 G7Log.i(
                     "${G7LogMarkers.SESSION}: [$slot] auto-resume already active",
                 )
                 return false
             }
             resumeQueued = true
+            lastFailure = null
             operationGeneration++
             val queuedGeneration = operationGeneration
             val queuedExecutor = bleExecutor
@@ -691,6 +697,8 @@ class G7CgmDriverReal(
         val previousSession = lifecycleLock.withLock {
             operationGeneration++
             resumeQueued = false
+            connectQueued = false
+            lastFailure = null
             session.also { session = null }
         }
         previousSession?.stop("disconnect")
@@ -707,6 +715,8 @@ class G7CgmDriverReal(
         val (previousSession, previousExecutor) = lifecycleLock.withLock {
             operationGeneration++
             resumeQueued = false
+            connectQueued = false
+            lastFailure = null
             val previous = session
             session = null
             val oldExecutor = bleExecutor
@@ -730,12 +740,11 @@ class G7CgmDriverReal(
      */
     override fun warmupState(): G7WarmupState {
         session?.let { return it.warmupState() }
+        if (connectQueued) return G7WarmupState(phase = G7WarmupState.Phase.CONNECTING)
+        lifecycleLock.withLock { lastFailure }?.let { return it }
         // A status read must never throw: a store that cannot be read only hides the refusal note.
-        // The count names its own sensor, and a Connect to another sensor clears it, so the stored
-        // session does not have to be read here.
         val locked = try {
-            val refusedMac = refusalLedger.load().address
-            refusedMac != null && refusedTooOften(refusedMac)
+            sensorStore?.load()?.lastMac?.let { refusedTooOften(it) } == true
         } catch (_: Throwable) {
             false
         }
@@ -898,7 +907,7 @@ class G7CgmDriverReal(
         if (scanMs <= 0L) return G7ConnectPrep(advFresh = false)
         // UI Connect just selected this ADV → don't hard-fail if re-scan misses briefly.
         //
-        // A name alone is not enough. The start screen may pre-select a sensor it has only ever read
+        // A name alone is not enough. The start wizard may pre-select a sensor it has only ever read
         // from the store, and that entry carries the stored ADV name with no sighting behind it. Such
         // an entry used to claim "the UI just selected this", which switched off
         // [OemDeviceProfile.requireAdvBeforeConnect] — the one guard that stops a blind connect. The

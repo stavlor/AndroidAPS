@@ -5,8 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.aaps.core.data.model.GV
 import app.aaps.core.interfaces.db.PersistenceLayer
+import app.aaps.core.interfaces.db.observeChanges
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
+import app.aaps.core.interfaces.source.StagingState
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
@@ -16,12 +18,12 @@ import app.aaps.plugins.dexcomg7.DexcomG7Plugin
 import app.aaps.plugins.dexcomg7.DexcomG7Strings
 import app.aaps.plugins.dexcomg7.DexcomG7WatchHandover
 import app.aaps.plugins.dexcomg7.driver.G7CalibrationOutcome
+import app.aaps.plugins.dexcomg7.driver.G7CgmDriverReal
 import app.aaps.plugins.dexcomg7.driver.G7CgmDrivers
 import app.aaps.plugins.dexcomg7.driver.G7SentCalibration
 import app.aaps.plugins.dexcomg7.driver.G7WarmupState
 import app.aaps.plugins.dexcomg7.driver.session.G7BondRepairState
 import app.aaps.plugins.dexcomg7.keys.DexcomG7BooleanKey
-import app.aaps.plugins.source.compose.formatSensorAge
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -35,22 +37,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** How often the screen goes back to the driver. */
 private const val DRIVER_REFRESH_MILLIS = 1_000L
 
-/** How often the screen goes back to the database. A reading arrives every five minutes. */
-private const val GLUCOSE_REFRESH_MILLIS = 30_000L
-
 /**
- * State of the ONE+ / G7 status screen, for the plugin tab and for the status Activity.
+ * State of the Status and the Pre-soak tab of the ONE+ / G7 plugin.
  *
- * It reads what the status Activity used to read itself: the driver every second, the newest
- * reading every 30 seconds, and the slot flows of the plugin as they change. It only reads,
- * except for the two actions the person starts by hand: promote and cancel the pre-soak. Both are
- * the plugin's own functions, with their own checks.
+ * It reads the driver every second, and the newest reading and the slot flows of the plugin as they
+ * change. It only reads, except for what the person starts by hand: promote or cancel the pre-soak,
+ * repair the phone link, and try a failed sensor again.
  */
 @ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
 @ViewModelKey
@@ -76,14 +76,11 @@ class DexcomG7StatusViewModel(
         val nowMs: Long,
         val sensor: DexcomG7SensorFacts,
         val bluetoothOff: Boolean,
-        val stagingWarmupEndsAtMs: Long?,
-        val stagingConnecting: Boolean,
-        val stagingSensor: G7WarmupState?,
+        val presoak: DexcomG7PresoakInput,
     )
 
     init {
-        // As the status Activity did when it opened: the driver in use follows the engineering
-        // switch before the screen reads it.
+        // The driver gets its platform before the screen reads it.
         plugin.syncDriverFromPrefs()
     }
 
@@ -102,25 +99,28 @@ class DexcomG7StatusViewModel(
                     nowMs = dateUtil.now(),
                     sensor = plugin.sensorFacts(),
                     bluetoothOff = !host.bluetoothOn(),
-                    stagingWarmupEndsAtMs = plugin.stagingWarmupEndsAtMs(),
-                    stagingConnecting = plugin.stagingConnecting(),
-                    stagingSensor = plugin.stagingSensor(),
+                    presoak = DexcomG7PresoakInput(
+                        state = plugin.stagingState.value,
+                        warmupEndsAtMs = plugin.stagingWarmupEndsAtMs(),
+                        connecting = plugin.stagingConnecting(),
+                        driver = plugin.stagingSensor(),
+                        sensor = plugin.stagingFacts(),
+                    ),
                 ),
             )
             delay(DRIVER_REFRESH_MILLIS)
         }
     }
 
-    private val glucoseTicks: Flow<GV?> = flow {
-        while (true) {
-            emit(persistenceLayer.getLastGlucoseValue())
-            delay(GLUCOSE_REFRESH_MILLIS)
-        }
-    }
+    private val newestGlucose: Flow<GV?> =
+        persistenceLayer.observeChanges<GV>()
+            .map { }
+            .onStart { emit(Unit) }
+            .map { persistenceLayer.getLastGlucoseValue() }
 
     val input: StateFlow<DexcomG7StatusInput?> = combine(
         driverTicks,
-        glucoseTicks,
+        newestGlucose,
         plugin.stagingState,
         plugin.stagingEvidence,
         plugin.lifecycle,
@@ -134,18 +134,21 @@ class DexcomG7StatusViewModel(
             calibrationOutcome = driver.calibrationOutcome,
             calibrationWaiting = driver.calibrationWaiting,
             sentCalibration = driver.sentCalibration,
-            stagingState = stagingState,
-            stagingEvidence = stagingEvidence,
+            presoak = driver.presoak.copy(state = stagingState, evidence = stagingEvidence).takeIf { stagingState != StagingState.ABSENT },
             nowMs = driver.nowMs,
             sensor = driver.sensor,
             warmupEndsAtMs = driver.state.endsAtEpochMs,
+            advSilenceMinutes = driver.state.advSilenceMinutes,
+            staleMacSuspected = driver.state.staleMacSuspected,
             sensorStateCode = driver.state.sensorStateCode,
             bluetoothOff = driver.bluetoothOff,
-            stagingWarmupEndsAtMs = driver.stagingWarmupEndsAtMs,
-            stagingConnecting = driver.stagingConnecting,
-            stagingSensor = driver.stagingSensor,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
+
+    /** True while there is a pre-soak sensor: then it has a tab. */
+    val hasPresoak: StateFlow<Boolean> = plugin.stagingState
+        .map { it != StagingState.ABSENT }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, plugin.stagingState.value != StagingState.ABSENT)
 
     private val _promoteResult = MutableStateFlow<TextRef?>(null)
 
@@ -173,6 +176,13 @@ class DexcomG7StatusViewModel(
         viewModelScope.launch {
             _promoteResult.value = DexcomG7StatusState.promotionMessage(plugin.promoteStagingToProduction(allowEarly))
         }
+    }
+
+    /** Starts the stored session again after the driver gave up. */
+    fun retryConnect() {
+        val driver = G7CgmDrivers.default()
+        host.attachPlatform(driver)
+        (driver as? G7CgmDriverReal)?.resumeStoredSession()
     }
 
     fun cancelStaging() {

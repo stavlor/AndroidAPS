@@ -218,9 +218,9 @@ internal object DexcomG7Ingest {
     }
 
     /**
-     * The loop's sensor changed: a pre-soak sensor took over. The new sensor counts its readings
-     * from a low number, so the sequence state of the old sensor is dropped, or the new readings
-     * would be refused against the old floor.
+     * The loop's sensor changed: a pre-soak sensor took over, or the user started another sensor. The
+     * new sensor counts its readings from a low number, so the sequence state of the old sensor is
+     * dropped, or the new readings would be refused against the old floor for up to 10 days.
      *
      * The timestamps stay. At its first connection the new sensor sends its last 3 hours, and the
      * old sensor has readings for that time already. With the timestamps gone all of them were

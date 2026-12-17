@@ -1,5 +1,8 @@
 package app.aaps.plugins.dexcomg7
 
+import app.aaps.core.data.model.GV
+import app.aaps.core.data.model.SourceSensor
+import app.aaps.core.data.model.TrendArrow
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.notifications.NotificationManager
@@ -15,11 +18,13 @@ import app.aaps.plugins.dexcomg7.driver.G7GlucoseSample
 import app.aaps.plugins.dexcomg7.driver.G7GlucoseWatcher
 import app.aaps.plugins.dexcomg7.driver.G7InstalledApps
 import app.aaps.plugins.dexcomg7.driver.G7WarmupState
+import app.aaps.plugins.dexcomg7.driver.identity.G7SensorIdentity
 import app.aaps.plugins.dexcomg7.driver.identity.G7SensorPrefs
 import app.aaps.plugins.dexcomg7.driver.identity.G7SensorStore
 import app.aaps.plugins.dexcomg7.driver.pairing.G7PairingCertsStore
 import app.aaps.plugins.dexcomg7.driver.scan.G7BleScanner
 import app.aaps.plugins.dexcomg7.driver.scan.G7BleScannerStub
+import app.aaps.plugins.dexcomg7.driver.session.G7AuthRefusalStore
 import app.aaps.plugins.dexcomg7.driver.session.G7BondRepairState
 import app.aaps.shared.tests.AAPSLoggerTest
 import app.aaps.shared.tests.TestBase
@@ -32,7 +37,10 @@ import org.mockito.Mock
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doSuspendableAnswer
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -64,9 +72,11 @@ class DexcomG7PluginLifetimeTest : TestBase() {
         plugin = pluginWith(host)
     }
 
+    private val alertRaiser: DexcomG7AlertRaiser = mock()
+
     private fun pluginWith(fakeHost: FakeHost) = DexcomG7Plugin(
         rh, AAPSLoggerTest(), preferences, config, notificationManager, fakeHost, persistenceLayer,
-        activePlugin, rxBus, mock<DexcomG7AlertRaiser>(),
+        activePlugin, rxBus, alertRaiser,
     )
 
     @Test
@@ -116,6 +126,24 @@ class DexcomG7PluginLifetimeTest : TestBase() {
         plugin.onStop()
 
         assertThat(plugin.hasRunningWork()).isFalse()
+    }
+
+    // After the pre-soak sensor took over, or from the watch, a reading has no sequence the phone knows. Then only the
+    // times of the stored readings keep it from going in twice, and doubled readings limit the loop.
+    @Test
+    fun `a reading already stored is not taken again after a start, whichever sensor it was stored for`() = runTest {
+        DexcomG7Ingest.clearDedupForTests()
+        val stored = System.currentTimeMillis() - 10 * 60_000L
+        whenever(persistenceLayer.getBgReadingsDataFromTime(any(), any())).thenReturn(
+            listOf(GV(timestamp = stored, value = 120.0, raw = null, noise = null, trendArrow = TrendArrow.FLAT, sourceSensor = SourceSensor.UNKNOWN))
+        )
+
+        plugin.onStart()
+
+        assertThat(DexcomG7Ingest.shouldAccept(G7GlucoseSample(mgdl = 120.0, timestampMs = stored + 3_000L, sequence = 5L))).isFalse()
+        assertThat(DexcomG7Ingest.shouldAccept(G7GlucoseSample(mgdl = 122.0, timestampMs = stored + 5 * 60_000L, sequence = 6L))).isTrue()
+        plugin.onStop()
+        DexcomG7Ingest.clearDedupForTests()
     }
 
     @Test
@@ -242,6 +270,20 @@ class DexcomG7PluginLifetimeTest : TestBase() {
     }
 
     @Test
+    fun `a broken link is handed to the alerts only while a sensor is stored`() = runTest {
+        plugin.onStart()
+        plugin.onBondRepair(G7BondRepairState.BROKEN)
+
+        verify(alertRaiser, never()).phoneLink(eq(G7BondRepairState.BROKEN), any(), any())
+
+        host.slotStore(null).saveIdentity(G7SensorIdentity(pin = "1001"))
+        plugin.onBondRepair(G7BondRepairState.BROKEN)
+
+        verify(alertRaiser).phoneLink(eq(G7BondRepairState.BROKEN), any(), any())
+        plugin.onStop()
+    }
+
+    @Test
     fun `a repair tap does nothing when the bond is not broken`() {
         val asked = AtomicInteger(0)
         val repairing = pluginWith(FakeHost(object : G7CgmDriver by G7CgmDriverStub() {
@@ -304,6 +346,7 @@ class DexcomG7PluginLifetimeTest : TestBase() {
             stores.getOrPut(namespace) { G7SensorStore(MemoryPrefs()) }
 
         override fun pairingCertsStore(): G7PairingCertsStore = G7PairingCertsStore(MemoryPrefs())
+        override fun refusalStore(): G7AuthRefusalStore = G7AuthRefusalStore(MemoryPrefs())
         override val stagingNamespace: String = "staging"
         override val installedApps: G7InstalledApps? = null
         override fun productionDriver(): G7CgmDriver = driver.also { driverRequests++ }
@@ -317,11 +360,7 @@ class DexcomG7PluginLifetimeTest : TestBase() {
         override fun setSessionServiceWanted(wanted: Boolean) {
             sessionServiceWanted += wanted
         }
-        override fun showWarmup(state: G7WarmupState) = Unit
-        override fun cancelWarmupNotification() = Unit
-        override fun alert(message: String) = Unit
         override fun screenScanner(): G7BleScanner = G7BleScannerStub()
-        override fun openScreen(screen: DexcomG7Host.Screen) = Unit
         override suspend fun driverLog(): DexcomG7Host.DriverLog =
             DexcomG7Host.DriverLog(emptyList(), DexcomG7Strings.dexcom_g7_log_note_file)
 
