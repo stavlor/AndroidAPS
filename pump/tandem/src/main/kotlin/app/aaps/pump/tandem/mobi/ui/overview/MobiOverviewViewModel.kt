@@ -63,7 +63,6 @@ import app.aaps.core.ui.R as Rco
 import app.aaps.pump.common.R as Rc
 import app.aaps.core.interfaces.R as Rci
 
-
 sealed class MobiOverviewEvent {
     data object StartData : MobiOverviewEvent()
     data object StartActions : MobiOverviewEvent()
@@ -208,6 +207,8 @@ class MobiOverviewViewModel(
 
     override fun onCleared() {
         scope.cancel()
+        // The preference observers run on ioScope: without this they live on after the screen is gone.
+        ioScope.cancel()
     }
 
 
@@ -484,7 +485,7 @@ class MobiOverviewViewModel(
 
         val min = (System.currentTimeMillis() - lastConnection) / 1000 / 60
         if (lastConnection + 60 * 1000 > System.currentTimeMillis()) {
-            lastConnectionText.value = rh.gs(Rci.string.now)
+            lastConnectionText.value = rh.gs(Rc.string.time_now)
         } else if (lastConnection + 30 * 60 * 1000 < System.currentTimeMillis()) {
             lastConnectionText.value = if (min < 60) {
                 rh.gs(Rci.string.minago, min)
@@ -514,7 +515,6 @@ class MobiOverviewViewModel(
         else
             batteryText.value = "${batteryPercent}%"
 
-        batteryText.value = "${batteryPercent}%"
         batteryStatus.value = when {
             batteryPercent == null -> StatusLevel.NORMAL
             batteryPercent <= 20   -> StatusLevel.CRITICAL
