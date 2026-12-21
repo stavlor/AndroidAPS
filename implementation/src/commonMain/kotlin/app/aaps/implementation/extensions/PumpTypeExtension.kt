@@ -23,12 +23,8 @@ fun PumpType.Source.toUeSource(): Sources =
         PumpType.Source.Medtrum     -> Sources.Medtrum
         PumpType.Source.MDI         -> Sources.MDI
         PumpType.Source.VirtualPump -> Sources.VirtualPump
-<<<<<<< HEAD
         PumpType.Source.Tandem      -> Sources.Tandem
-        else                        -> Sources.Unknown
-=======
         PumpType.Source.EQuil       -> Sources.Equil
         PumpType.Source.Carelevo    -> Sources.Carelevo
         PumpType.Source.Unknown     -> Sources.Unknown
->>>>>>> upstream/dev41
     }
