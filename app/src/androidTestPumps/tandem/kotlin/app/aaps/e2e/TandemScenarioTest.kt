@@ -194,7 +194,7 @@ class TandemScenarioTest : AbstractPumpScenarioTest() {
         assertWithMessage("the bolus result").that(result.success).isTrue()
         assertWithMessage("the pump gave the bolus").that(scenario.control.state().boluses).containsExactly(BOLUS)
         scenario.checkBolusRecords(PumpScenario.BOLUS_TIMEOUT)
-        scenario.checkNoAlarm(NotificationId.TANDEM_BOLUS_NOT_CONFIRMED)
+        scenario.checkNoCard(NotificationId.TANDEM_BOLUS_NOT_CONFIRMED)
     }
 
     /**
@@ -214,7 +214,7 @@ class TandemScenarioTest : AbstractPumpScenarioTest() {
         assertWithMessage("the bolus result").that(result.success).isTrue()
         assertWithMessage("the pump gave the bolus").that(scenario.control.state().boluses).containsExactly(BOLUS)
         scenario.checkBolusRecords(PumpScenario.BOLUS_TIMEOUT)
-        scenario.checkAlarm(NotificationId.TANDEM_BOLUS_NOT_CONFIRMED)
+        scenario.checkCard(NotificationId.TANDEM_BOLUS_NOT_CONFIRMED)
         scenario.checkUrgentAlarmSince(since)
     }
 
@@ -233,7 +233,7 @@ class TandemScenarioTest : AbstractPumpScenarioTest() {
         assertWithMessage("the bolus result").that(result.success).isTrue()
         assertWithMessage("the pump gave the bolus").that(scenario.control.state().boluses).containsExactly(BOLUS)
         scenario.checkBolusRecords(PumpScenario.BOLUS_TIMEOUT)
-        scenario.checkAlarm(NotificationId.TANDEM_BOLUS_NOT_CONFIRMED)
+        scenario.checkCard(NotificationId.TANDEM_BOLUS_NOT_CONFIRMED)
         scenario.checkUrgentAlarmSince(since)
     }
 
@@ -256,7 +256,7 @@ class TandemScenarioTest : AbstractPumpScenarioTest() {
         assertWithMessage("the pump gave part of the bolus").that(scenario.control.state().boluses).containsExactly(STOPPED_AT)
         val counted = runBlocking { testGraphs.persistenceLayer.getBolusesFromTime(since, ascending = true) }.filter { it.amount > 0.0 }
         assertWithMessage("AAPS counts the whole bolus before the history read").that(counted.map { it.amount }).containsExactly(STOPPED_BOLUS)
-        scenario.checkAlarm(NotificationId.TANDEM_BOLUS_NOT_CONFIRMED)
+        scenario.checkCard(NotificationId.TANDEM_BOLUS_NOT_CONFIRMED)
 
         // The overview Refresh: the next status read is a full one, with the history.
         (testGraphs.rootGraph as TandemAccessors).tandemMobiPumpPlugin.resetStatusState()

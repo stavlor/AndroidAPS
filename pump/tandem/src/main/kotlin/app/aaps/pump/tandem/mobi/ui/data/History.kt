@@ -45,7 +45,9 @@ import androidx.compose.ui.zIndex
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.resources.ResourceHelper
+import app.aaps.core.ui.compose.stringResource
 import app.aaps.pump.common.defs.PumpHistoryEntryGroup
+import app.aaps.pump.common.defs.PumpTypeGroupConfig
 import app.aaps.pump.common.driver.history.PumpHistoryPeriod
 import app.aaps.pump.common.test.PreviewAAPSLogger
 import app.aaps.pump.common.test.PreviewResourceHelper
@@ -163,7 +165,7 @@ fun History(
                                 onExpandedChange = { expanded1 = !expanded1 }
                             ) {
                                 TextField(
-                                    value = selectedGroup.getDisplayValue(),
+                                    value = stringResource(selectedGroup.text),
                                     onValueChange = {}, // disable manual text editing
                                     readOnly = true,
                                     label = { Text(resourceHelper.gs(R.string.data_history_log_group)) },
@@ -180,9 +182,9 @@ fun History(
                                     expanded = expanded1,
                                     onDismissRequest = { expanded1 = false }
                                 ) {
-                                    PumpHistoryEntryGroup.filteredEntries.forEach { group ->
+                                    PumpHistoryEntryGroup.groupsFor(PumpTypeGroupConfig.tMobi).forEach { group ->
                                         DropdownMenuItem(
-                                            text = { Text(group.getDisplayValue()) },
+                                            text = { Text(stringResource(group.text)) },
                                             onClick = {
                                                 selectedGroup = group
                                                 expanded1 = false

@@ -165,7 +165,10 @@ android {
             ":pump:dana:danars" to "src/androidTestPumps/dana/danars/kotlin",
             ":pump:diaconn" to "src/androidTestPumps/diaconn/kotlin",
             ":pump:equil" to "src/androidTestPumps/equil/kotlin",
-            ":pump:tandem" to "src/androidTestPumps/tandem/kotlin"
+            ":pump:tandem" to "src/androidTestPumps/tandem/kotlin",
+            ":pump:omnipod:common" to "src/androidTestPumps/omnipod/common/kotlin",
+            ":pump:omnipod:dash" to "src/androidTestPumps/omnipod/dash/kotlin",
+            ":pump:omnipod:omnipod5" to "src/androidTestPumps/omnipod/omnipod5/kotlin"
         )
         listOf("androidTestFull", "androidTestPumpcontrol").forEach { name ->
             findByName(name)?.let { set ->
@@ -223,6 +226,12 @@ dependencies {
             "fullImplementation"(project(it.path))
             "pumpcontrolImplementation"(project(it.path))
         }
+
+    // The Tandem scenario test names pumpX2 messages, and :pump:tandem does not export pumpX2.
+    if (rootProject.findProject(":pump:tandem") != null) {
+        "androidTestFullImplementation"(libs.com.github.jwoglom.pumpx2.android)
+        "androidTestPumpcontrolImplementation"(libs.com.github.jwoglom.pumpx2.android)
+    }
 
     implementation(libs.androidx.core)
     implementation(libs.androidx.lifecycle.process)
