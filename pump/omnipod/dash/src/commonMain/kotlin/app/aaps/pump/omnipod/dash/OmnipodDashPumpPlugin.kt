@@ -27,6 +27,8 @@ import app.aaps.core.interfaces.protection.ProtectionCheck
 import app.aaps.core.interfaces.pump.BolusProgressData
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
 import app.aaps.core.interfaces.pump.OmnipodDash
+import app.aaps.core.interfaces.pump.PatchPump
+import app.aaps.core.interfaces.pump.PendingPatchChange
 import app.aaps.core.interfaces.pump.Pump
 import app.aaps.core.interfaces.pump.PumpEnactResult
 import app.aaps.core.interfaces.pump.PumpInsulin
@@ -68,6 +70,7 @@ import app.aaps.pump.omnipod.common.bledriver.pod.definition.DeliveryStatus
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.PodConstants
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.PodConstants.Companion.POD_EXPIRATION_IMMINENT_ALERT_HOURS_REMAINING
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.PodStatus
+import app.aaps.pump.omnipod.common.bledriver.pod.definition.isFault
 import app.aaps.pump.omnipod.common.bledriver.pod.response.ResponseType
 import app.aaps.pump.omnipod.common.bledriver.pod.state.CommandConfirmed
 import app.aaps.pump.omnipod.common.bledriver.pod.state.OmnipodDashPodStateManager
@@ -97,6 +100,7 @@ import app.aaps.pump.omnipod.common.history.data.BolusRecord
 import app.aaps.pump.omnipod.common.history.data.InitialResult
 import app.aaps.pump.omnipod.common.history.data.ResolvedResult
 import app.aaps.pump.omnipod.common.history.data.TempBasalRecord
+import app.aaps.pump.omnipod.common.ui.activationErrorText
 import app.aaps.pump.omnipod.dash.history.database.HistoryRecordDao
 import app.aaps.pump.omnipod.dash.ui.compose.DashPodFaultTexts
 import app.aaps.pump.omnipod.dash.ui.compose.OmnipodDashComposeContent
@@ -156,12 +160,13 @@ class OmnipodDashPumpPlugin(
 ) : PumpPluginBase(
     pluginDescription = PluginDescription()
         .mainType(PluginType.PUMP)
-        .composeContent { _ ->
+        .composeContent { plugin ->
             OmnipodDashComposeContent(
                 pluginName = rh.gs(OmnipodDashStrings.omnipod_dash_name),
                 protectionCheck = protectionCheck,
                 bleReadyCheck = bleReadyCheck,
-                central = central
+                central = central,
+                pendingPatchChange = (plugin as OmnipodDashPumpPlugin).pendingPatchChange
             )
         }
         .icon(IcPluginOmnipod)
@@ -171,7 +176,11 @@ class OmnipodDashPumpPlugin(
         DashStringNonPreferenceKey.entries,
     aapsLogger, rh, preferences, commandQueue, notificationManager
 ),
-    Pump, OmnipodDash, OwnDatabasePlugin, PluginConstraints {
+    Pump, OmnipodDash, OwnDatabasePlugin, PluginConstraints, PatchPump {
+
+    internal val pendingPatchChange = PendingPatchChange()
+
+    override fun requestPatchChange() = pendingPatchChange.request()
 
     @Volatile var bolusCanceled = false
     @Volatile var bolusDeliveryInProgress = false
@@ -472,10 +481,17 @@ class OmnipodDashPumpPlugin(
         }
     }
 
-    /** The text of the pod's alarm for the user, or null when the pod reported none. */
-    private fun podFaultText(): String? = podStateManager.alarmType?.let {
+    /**
+     * The text of the pod's alarm for the user, or null when the pod reported none. The fault code NONE is no alarm: a
+     * pod with LUMP_OF_COAL stores it, and the text is then that the activation took too long, as for Omnipod 5.
+     */
+    private fun podFaultText(): String? = podStateManager.alarmType?.takeIf { it.isFault() }?.let {
         rh.gs(OmnipodCommonStrings.omnipod_common_pod_status_pod_fault_description, it.code, it.toString()) +
             (podStateManager.pdmRef?.let { ref -> "\n" + rh.gs(OmnipodCommonStrings.omnipod_common_pdm_ref, ref) } ?: "")
+    } ?: if (podStateManager.podStatus?.isActivationTimeExceeded() == true) {
+        rh.gs(OmnipodCommonStrings.omnipod_common_error_pod_fault_activation_time_exceeded)
+    } else {
+        null
     }
 
     override suspend fun setNewBasalProfile(profile: PumpProfile): PumpEnactResult {
@@ -1427,7 +1443,7 @@ class OmnipodDashPumpPlugin(
         } catch (throwable: Exception) {
             rethrowIfCancelled(throwable)
             aapsLogger.error(LTag.PUMP, "Error in Pod activation part 1", throwable)
-            pumpEnactResultProvider().success(false).enacted(false).comment(I8n.textFromException(throwable, rh))
+            pumpEnactResultProvider().success(false).enacted(false).comment(activationStepErrorText(throwable))
         }
     }
 
@@ -1490,9 +1506,13 @@ class OmnipodDashPumpPlugin(
         } catch (throwable: Exception) {
             rethrowIfCancelled(throwable)
             aapsLogger.error(LTag.PUMP, "Error in Pod activation part 2", throwable)
-            pumpEnactResultProvider().success(false).enacted(false).comment(I8n.textFromException(throwable, rh))
+            pumpEnactResultProvider().success(false).enacted(false).comment(activationStepErrorText(throwable))
         }
     }
+
+    /** The error of a failed activation step for the user: the fault of the pod when it has one. */
+    private fun activationStepErrorText(throwable: Throwable): String =
+        activationErrorText(rh, podStateManager.alarmType, podStateManager.podStatus) { I8n.textFromException(throwable, rh) }
 
     private suspend fun deactivatePod(): PumpEnactResult {
         var success = true
@@ -1778,7 +1798,7 @@ class OmnipodDashPumpPlugin(
         pre()
         if (checkNoActiveCommand) podStateManager.requireNoActiveCommand()
         if (avoidSequenceClash) avoidSequenceClash()
-        activeCommandEntry(historyEntry())
+        val _ = activeCommandEntry(historyEntry())
         try {
             command.collect()
         } catch (e: Exception) {

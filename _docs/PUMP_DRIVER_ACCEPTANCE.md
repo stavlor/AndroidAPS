@@ -10,6 +10,9 @@ How to build the emulator and the tests is in the skill `.claude/skills/pump-emu
 bring a driver that passed an older version of this file to it in `.claude/skills/pump-driver-v2/SKILL.md`. This file
 says what has to pass, not how.
 
+**A new driver meets every Must before it is merged, sections K and T2 included.** "Android first, the rest later" does
+not pass. Only the drivers named under "Exceptions" are still on the way, and no driver is added to them.
+
 ## D. Driver rules (checked in review)
 
 - **D1 Start and stop.** `onStart` loads everything the driver needs from storage and the pump. `onStop` leaves
@@ -56,6 +59,14 @@ says what has to pass, not how.
   must not leave the phone is marked `exportable = false`. An import with the pump settings brings the same pump back,
   also into a driver that runs (D1), and the status read after it makes AAPS count what the pump runs: it ends a record
   that the pump does not run, as in D9.
+- **D12 A patch pump opens its own change.** A driver whose pump type is a patch pump implements `PatchPump`. After
+  `requestPatchChange()` its screen starts the change when it opens: the old patch or pod off first, then the new one,
+  or the new one at once when none is on. The request comes from the Patch row of the status lights, and from the Manage
+  sheet, quick launch and search, after the Bolus protection there, so the screen does not ask again. Each activation,
+  deactivation, discard and reservoir change that the screen starts by itself asks for the Bolus protection: it changes
+  insulin delivery, as Fill does, and it is not a setting. The shared Cannula change is not offered for such a driver:
+  the driver records the change itself. `PatchPumpInterfaceTest` in `:app` checks the type and the interface against
+  each other.
 
 ## A. Pump alerts (checked in review)
 
@@ -92,7 +103,8 @@ Must for a new driver. A driver that is Android only today meets these when it m
 is in the `kmp-module-flip` skill and in `PUMP_DESIGN.md`, section 3.
 
 - **K1** The driver logic, its screens and its view models are in commonMain; platform work is behind ports, with the
-  Android implementation in androidMain.
+  Android implementation in androidMain. The protocol and its encryption are driver logic: they are Kotlin, not a native
+  library, which would need a build of its own for each platform.
 - **K2** A platform without the driver's ports has no such pump: the driver is registered by a binding container that
   each platform includes, not contributed from commonMain.
 - **K3** The driver's shared tests run on iOS (`.github/workflows/ios-ci.yml`).
@@ -208,6 +220,10 @@ A requirement that a pump cannot meet stays visible:
 - a line in the PR that names the requirement and the reason.
 
 A requirement left out silently counts as not passed.
+
+"Not done yet" is not a reason for a new driver. The reason says what about the pump or the platform makes the requirement
+impossible, as classic Bluetooth on an iPhone does for DanaR. The "not yet" lines below are open work of the drivers
+named there. Each line goes when its driver meets it.
 
 Known exceptions in drivers that are in the tree now:
 

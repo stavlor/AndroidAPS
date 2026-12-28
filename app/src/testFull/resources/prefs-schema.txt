@@ -174,6 +174,7 @@ danars_v3_pairing_key_%s|DanaStringComposedKey|true
 danars_v3_randompairing_key_%s|DanaStringComposedKey|true
 danars_v3_randomsync_key_%s|DanaStringComposedKey|true
 device_type|MedtrumIntNonKey|true
+dexcom_g7_state_%s|G7SensorStateKey|false
 dexcom_lognssensorchange|BooleanKey|true
 dexcom_oneplus_ending_soon_answered_for|DexcomG7LongKey|false
 dexcom_oneplus_own_sensor_change_at|DexcomG7LongKey|false
@@ -295,6 +296,7 @@ last_vacuum_run|LongNonKey|true
 last_versionchecker_plugin_warning_timestamp|VersionCheckerLongKey|true
 last_versionchecker_warning|VersionCheckerLongKey|true
 lgsThreshold|UnitDoubleKey|true
+libre2_reading_interval|Libre2IntKey|true
 local_profile_data|StringNonKey|true
 local_profile_last_change|LongNonKey|true
 location|StringKey|true

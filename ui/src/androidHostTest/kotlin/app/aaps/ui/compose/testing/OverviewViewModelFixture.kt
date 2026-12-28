@@ -19,6 +19,7 @@ import app.aaps.core.interfaces.db.ProcessedTbrEbData
 import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.nsclient.ProcessedDeviceStatusData
+import app.aaps.core.interfaces.overview.InsulinNowProvider
 import app.aaps.core.interfaces.overview.SensitivityOverview
 import app.aaps.core.interfaces.overview.SensitivityOverviewData
 import app.aaps.core.interfaces.overview.graph.BgInfoData
@@ -36,6 +37,7 @@ import app.aaps.core.interfaces.rx.events.EventCustomActionsChanged
 import app.aaps.core.interfaces.rx.events.EventInitializationChanged
 import app.aaps.core.interfaces.rx.events.EventNsClientStatusUpdated
 import app.aaps.core.interfaces.source.BgSource
+import app.aaps.core.interfaces.source.CgmSensorState
 import app.aaps.core.interfaces.stats.TddCalculator
 import app.aaps.core.interfaces.sync.NsClient
 import app.aaps.core.interfaces.utils.DecimalFormatter
@@ -96,6 +98,7 @@ internal class OverviewViewModelFixture(private val screen: AapsScreenFixture) {
     /** Shared with the composables through `LocalDecimalFormatter`, so the two cannot format differently. */
     val decimalFormatter: DecimalFormatter = screen.decimalFormatter
     val processedDeviceStatusData: ProcessedDeviceStatusData = mock()
+    val insulinNowProvider: InsulinNowProvider = mock()
     val iobCobCalculator: IobCobCalculator = mock()
     val constraintChecker: ConstraintsChecker = mock()
     // A fake, not a mock: the chip collects this on every screen, and an unstubbed mock hands
@@ -168,6 +171,7 @@ internal class OverviewViewModelFixture(private val screen: AapsScreenFixture) {
         whenever(activePlugin.activePumpInternal).thenReturn(pumpPlugin)
         whenever(activePlugin.activeBgSource).thenReturn(bgSource)
         whenever(bgSource.sensorBatteryLevel).thenReturn(-1)
+        whenever(bgSource.sensorState).thenReturn(CgmSensorState.NONE)
         whenever(activePump.pumpDescription).thenReturn(pumpDescription)
         whenever(activePump.batteryLevel).thenReturn(MutableStateFlow<Int?>(null))
         whenever(activePump.reservoirLevel).thenReturn(MutableStateFlow(PumpInsulin(0.0)))
@@ -192,7 +196,7 @@ internal class OverviewViewModelFixture(private val screen: AapsScreenFixture) {
     }
 
     val overviewStates: OverviewStates by lazy {
-        OverviewStates(persistenceLayer, rh, screen.dateUtil, loop, screen.config, processedDeviceStatusData, iobCobCalculator, sensitivityOverview)
+        OverviewStates(persistenceLayer, rh, screen.dateUtil, loop, screen.config, iobCobCalculator, sensitivityOverview, insulinNowProvider)
     }
 
     val chipsViewModel: ChipsViewModel by lazy {
@@ -201,8 +205,8 @@ internal class OverviewViewModelFixture(private val screen: AapsScreenFixture) {
 
     val statusViewModel: StatusViewModel by lazy {
         StatusViewModel(
-            rh, activePlugin, profileFunction, screen.config, persistenceLayer, screen.dateUtil, rxBus,
-            screen.preferences, tddCalculator, decimalFormatter, processedDeviceStatusData, aapsLogger
+            rh, activePlugin, profileFunction, screen.profileUtil, screen.config, persistenceLayer, screen.dateUtil, rxBus,
+            screen.preferences, tddCalculator, decimalFormatter, processedDeviceStatusData, batchExecutor, CoroutineScope(UnconfinedTestDispatcher())
         )
     }
 

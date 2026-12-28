@@ -36,8 +36,11 @@ import app.aaps.pump.omnipod.common.OmnipodCommonStrings
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.ActivationProgress
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.AlertType
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.PodConstants
+import app.aaps.pump.omnipod.common.bledriver.pod.definition.PodStatus
+import app.aaps.pump.omnipod.common.bledriver.pod.definition.isFault
 import app.aaps.pump.omnipod.common.ui.OmnipodTimeAgo
 import app.aaps.pump.omnipod.common.ui.compose.podExpiryRows
+import app.aaps.pump.omnipod.common.ui.podFaultTextOrNull
 import app.aaps.pump.omnipod.common.util.timeZoneShortName
 import app.aaps.pump.omnipod.omnipod5.O5PumpPlugin
 import app.aaps.pump.omnipod.omnipod5.Omnipod5Strings
@@ -79,7 +82,8 @@ import kotlin.time.Duration.Companion.minutes
  * rather than adding matching complexity to the state manager.
  */
 @Stable
-class O5OverviewViewModel @Inject constructor(
+@Inject
+class O5OverviewViewModel(
     private val rh: TextResolver,
     private val o5PumpPlugin: O5PumpPlugin,
     private val podStateManager: O5PodStateManager,
@@ -240,8 +244,10 @@ class O5OverviewViewModel @Inject constructor(
             add(PumpInfoRow(label = rh.gs(OmnipodCommonStrings.omnipod_common_overview_pod_active_alerts), value = alertsText))
 
             val errors = buildList {
-                podStateManager.alarmType?.let { alarm ->
-                    add(rh.gs(OmnipodCommonStrings.omnipod_common_pod_status_pod_fault_description, alarm.code, alarm.toString()))
+                // Why the pod stopped for good: its fault, an activation that took too long, or an alarm with no code yet.
+                // The fault code NONE is no fault.
+                podFaultTextOrNull(rh, podStateManager.alarmType, podStateManager.podStatus)?.let { add(it) }
+                if (podStateManager.alarmType.isFault()) {
                     faultTimeText()?.let { add(rh.gs(OmnipodCommonStrings.omnipod_common_two_strings_concatenated_by_colon, rh.gs(Omnipod5Strings.omnipod_5_pod_fault_time_label), it)) }
                 }
             }
@@ -296,18 +302,22 @@ class O5OverviewViewModel @Inject constructor(
     private fun buildManagementActions(): List<ScreenAction> {
         isQueueEmpty()
         val activated = podStateManager.activationProgress == ActivationProgress.COMPLETED
+        // A pod in alarm, or a pod that reports LUMP_OF_COAL, cannot finish its activation. Activate only fails again, so
+        // "Deactivate Pod" takes its place, also before the activation is complete.
+        val activationCannotFinish = !activated && (podStateManager.alarmType.isFault() || podStateManager.podStatus == PodStatus.ALARM ||
+            podStateManager.isPodActivationTimeExceeded)
 
         return listOf(
             ScreenAction(
                 label = rh.gs(OmnipodCommonStrings.omnipod_common_pod_management_button_activate_pod),
                 icon = Icons.Filled.PlayArrow,
-                visible = !activated,
+                visible = !activated && !activationCannotFinish,
                 onClick = { onActivatePodClicked() }
             ),
             ScreenAction(
                 label = rh.gs(OmnipodCommonStrings.omnipod_common_pod_management_button_deactivate_pod),
                 icon = Icons.Filled.Pause,
-                visible = activated,
+                visible = activated || activationCannotFinish,
                 enabled = podStateManager.bluetoothAddress != null || podStateManager.ltk != null,
                 onClick = { _events.tryEmit(OmnipodOverviewEvent.StartDeactivation) }
             ),
@@ -336,18 +346,21 @@ class O5OverviewViewModel @Inject constructor(
 
     private fun onActivatePodClicked() {
         viewModelScope.launch {
-            val type = if (podStateManager.activationProgress.isAtLeast(ActivationProgress.PRIME_COMPLETED)) {
-                ActivationType.SHORT
-            } else {
-                ActivationType.LONG
-            }
-            _events.tryEmit(OmnipodOverviewEvent.StartActivation(type))
+            _events.tryEmit(OmnipodOverviewEvent.StartActivation(activationType()))
         }
     }
 
+    private fun activationType(): ActivationType =
+        if (podStateManager.activationProgress.isAtLeast(ActivationProgress.PRIME_COMPLETED)) ActivationType.SHORT else ActivationType.LONG
+
+    /** The first step of a pod change: the active pod off first, else the activation of a new one (or of a pod part way through it). */
+    fun patchChangeEvent(): OmnipodOverviewEvent =
+        if (podStateManager.activationProgress == ActivationProgress.COMPLETED) OmnipodOverviewEvent.StartDeactivation
+        else OmnipodOverviewEvent.StartActivation(activationType())
+
     private fun onDiscardPodClicked() {
         _events.tryEmit(
-            OmnipodOverviewEvent.ShowDialog(
+            OmnipodOverviewEvent.ConfirmDiscardPod(
                 rh.gs(OmnipodCommonStrings.omnipod_common_pod_management_button_discard_pod),
                 rh.gs(OmnipodCommonStrings.omnipod_common_pod_management_discard_pod_confirmation)
             )

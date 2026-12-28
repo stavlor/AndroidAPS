@@ -20,6 +20,9 @@ import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.siteRotation.BodyType
 import app.aaps.pump.omnipod.common.OmnipodCommonStrings
+import app.aaps.pump.omnipod.common.bledriver.pod.definition.PodStatus
+import app.aaps.pump.omnipod.common.bledriver.pod.definition.isFault
+import app.aaps.pump.omnipod.common.bledriver.pod.state.OmnipodDashPodStateManager
 import app.aaps.pump.omnipod.common.queue.command.CommandDeactivatePod
 import app.aaps.pump.omnipod.common.queue.command.CommandInitializePod
 import app.aaps.pump.omnipod.common.queue.command.CommandInsertCannula
@@ -34,6 +37,7 @@ import dev.zacsweers.metro.Inject
 @Inject
 class DashOmnipodWizardViewModel(
     private val omnipodDashPumpPlugin: OmnipodDashPumpPlugin,
+    private val podStateManager: OmnipodDashPodStateManager,
     private val preferences: Preferences,
     rh: TextResolver,
     private val commandQueue: CommandQueue,
@@ -93,9 +97,13 @@ class DashOmnipodWizardViewModel(
         omnipodDashPumpPlugin.removePod()
     }
 
-    override fun isPodInAlarm(): Boolean = false // TODO: not yet implemented in Dash
+    // These two show "Deactivate Pod" on the error of an activation step, as for Omnipod 5. A pod in alarm, or a pod that
+    // reports LUMP_OF_COAL, cannot finish its activation, and Retry only fails again.
 
-    override fun isPodActivationTimeExceeded(): Boolean = false // TODO: not yet implemented in Dash
+    // A pod can report ALARM before its fault code is read.
+    override fun isPodInAlarm(): Boolean = podStateManager.alarmType.isFault() || podStateManager.podStatus == PodStatus.ALARM
+
+    override fun isPodActivationTimeExceeded(): Boolean = podStateManager.podStatus?.isActivationTimeExceeded() == true
 
     override fun isPodDeactivatable(): Boolean = true // TODO: not yet implemented in Dash
 

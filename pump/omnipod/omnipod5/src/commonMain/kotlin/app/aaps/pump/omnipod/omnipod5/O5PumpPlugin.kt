@@ -25,6 +25,8 @@ import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.interfaces.protection.ProtectionCheck
 import app.aaps.core.interfaces.pump.BolusProgressData
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
+import app.aaps.core.interfaces.pump.PatchPump
+import app.aaps.core.interfaces.pump.PendingPatchChange
 import app.aaps.core.interfaces.pump.Pump
 import app.aaps.core.interfaces.pump.PumpEnactResult
 import app.aaps.core.interfaces.pump.PumpInsulin
@@ -78,6 +80,7 @@ import app.aaps.pump.omnipod.common.bledriver.pod.definition.BolusType
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.DeliveryStatus
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.PodConstants
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.PodStatus
+import app.aaps.pump.omnipod.common.bledriver.pod.definition.isFault
 import app.aaps.pump.omnipod.common.bledriver.pod.definition.ProgramReminder
 import app.aaps.pump.omnipod.common.bledriver.pod.response.AlarmStatusResponse
 import app.aaps.pump.omnipod.common.bledriver.pod.response.DefaultStatusResponse
@@ -182,7 +185,8 @@ private fun (() -> PumpEnactResult).get(): PumpEnactResult = invoke()
  * doesn't need a Dash-style persisted command ledger to do so.
  */
 @SingleIn(AppScope::class)
-class O5PumpPlugin @Inject constructor(
+@Inject
+class O5PumpPlugin(
     aapsLogger: AAPSLogger,
     override val rh: TextResolver,
     preferences: Preferences,
@@ -204,13 +208,14 @@ class O5PumpPlugin @Inject constructor(
 ) : PumpPluginBase(
     pluginDescription = PluginDescription()
         .mainType(PluginType.PUMP)
-        .composeContent { _ ->
+        .composeContent { plugin ->
             OmnipodO5ComposeContent(
                 pluginName = rh.gs(Omnipod5Strings.omnipod_5_name),
                 protectionCheck = protectionCheck,
                 bleReadyCheck = bleReadyCheck,
                 central = central,
-                rh = rh
+                rh = rh,
+                pendingPatchChange = (plugin as O5PumpPlugin).pendingPatchChange
             )
         }
         .icon(IcPluginOmnipod)
@@ -221,7 +226,11 @@ class O5PumpPlugin @Inject constructor(
     ownPreferences = OmnipodBooleanPreferenceKey.entries + OmnipodIntPreferenceKey.entries +
         O5IntentKey.ConfigEnabledEntries(config) + O5StringNonPreferenceKey.entries,
     aapsLogger, rh, preferences, commandQueue, notificationManager
-), Pump, OwnDatabasePlugin, PluginConstraints {
+), Pump, OwnDatabasePlugin, PluginConstraints, PatchPump {
+
+    internal val pendingPatchChange = PendingPatchChange()
+
+    override fun requestPatchChange() = pendingPatchChange.request()
 
     private val podActivation = O5PodActivation(
         bleManager, podStateManager, preferences, rh, history, pumpSync, notificationManager, pumpEnactResultProvider, aapsLogger, clock
@@ -639,7 +648,8 @@ class O5PumpPlugin @Inject constructor(
     }
 
     private fun podFaultDescription(): String? =
-        podStateManager.alarmType?.let { alarm ->
+        // NONE is not a fault: without this, a pod past its activation time showed "Pod Fault: 000 NONE".
+        podStateManager.alarmType?.takeIf { it.isFault() }?.let { alarm ->
             listOfNotNull(
                 rh.gs(OmnipodCommonStrings.omnipod_common_pod_status_pod_fault_description, alarm.code, alarm.toString()),
                 podStateManager.pdmRef?.let { rh.gs(OmnipodCommonStrings.omnipod_common_pdm_ref, it) }
