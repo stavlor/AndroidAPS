@@ -14,6 +14,7 @@ import app.aaps.pump.common.defs.TempBasalPair
 import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
 import app.aaps.pump.common.utils.PumpUtil
+import app.aaps.pump.common.utils.toEpochMilliseconds
 import app.aaps.pump.tandem.common.comm.TandemDataConverter
 import app.aaps.pump.tandem.common.comm.TandemPumpCommunicationManager
 import app.aaps.pump.tandem.common.comm.link.TandemLinkFactory
@@ -25,6 +26,7 @@ import app.aaps.pump.tandem.common.data.defs.TandemPumpSettingType
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
 import app.aaps.pump.tandem.common.driver.connector.def.ControlCommandResponse
 import app.aaps.pump.tandem.common.driver.connector.def.TandemCustomCommand
+import app.aaps.pump.tandem.common.driver.connector.helpers.TandemProfileManagement
 import app.aaps.pump.tandem.common.driver.connector.response.AlarmStatusDto
 import app.aaps.pump.tandem.common.driver.connector.response.AlertStatusDto
 import app.aaps.pump.tandem.common.driver.connector.response.HomeScreenMirrorDto
@@ -516,7 +518,7 @@ class TandemPumpConnectorTest : TandemPumpConnectorTestBase() {
 
         assertThat(sent.single()).isInstanceOf(TimeSinceResetRequest::class.java)
         assertThat(response.isSuccess).isTrue()
-        assertThat(response.value!!.pumpTime.millis).isEqualTo(pumpTime.epochSecond * 1000)
+        assertThat(response.value!!.pumpTime.toEpochMilliseconds()).isEqualTo(pumpTime.epochSecond * 1000)
     }
 
     @Test
@@ -730,7 +732,7 @@ class TandemPumpConnectorTest : TandemPumpConnectorTestBase() {
         val dto = PumpProfileDto()
         dto.success = false
         dto.errorDescription = "no profile"
-        whenever(profileManagement.getBasalProfileInternal()).thenReturn(dto)
+        whenever(profileManagement.getActiveBasalProfile()).thenReturn(dto)
 
         val response = connector.retrieveBasalProfile()
 
@@ -742,7 +744,7 @@ class TandemPumpConnectorTest : TandemPumpConnectorTestBase() {
     fun `basal profile read of a new pump gives an empty profile`() {
         val dto = PumpProfileDto()
         dto.isNewScenario = true
-        whenever(profileManagement.getBasalProfileInternal()).thenReturn(dto)
+        whenever(profileManagement.getActiveBasalProfile()).thenReturn(dto)
 
         val response = connector.retrieveBasalProfile()
 
@@ -755,7 +757,7 @@ class TandemPumpConnectorTest : TandemPumpConnectorTestBase() {
         val expected = DataCommandResponse<Boolean?>(
             PumpCommandType.SetBasalProfile, true, null, true
         )
-        whenever(profileManagement.sendBasalProfileOld(any())).thenReturn(expected)
+        whenever(profileManagement.sendBasalProfile(any())).thenReturn(expected)
 
         assertThat(connector.sendBasalProfile(mock())).isSameInstanceAs(expected)
     }

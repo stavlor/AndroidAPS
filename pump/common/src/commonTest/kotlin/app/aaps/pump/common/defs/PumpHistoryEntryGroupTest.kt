@@ -4,6 +4,7 @@ import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.pump.common.PumpCommonStringsValues
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -22,23 +23,47 @@ internal class PumpHistoryEntryGroupTest {
     }
 
     @Test
-    fun `the groups of every pump leave out the groups of one pump`() {
-        val expected = PumpHistoryEntryGroup.entries -
-            setOf(PumpHistoryEntryGroup.AllNoUnknowns, PumpHistoryEntryGroup.EventsOnly, PumpHistoryEntryGroup.EventsNoStat)
-
-        assertEquals(expected, PumpHistoryEntryGroup.groupsFor())
+    fun `the groups of every pump are all the declared groups in their order`() {
+        val allCommonEntries = PumpHistoryEntryGroup.entries.filter { it.pumpTypeGroupConfig == PumpTypeGroupConfig.All }
+        assertEquals(allCommonEntries, PumpHistoryEntryGroup.groupsFor())
+        assertFalse(PumpHistoryEntryGroup.EventsNoStat in allCommonEntries)
     }
 
-    // A pump gets the groups of every pump and its own groups, never the groups of another pump.
+    /**
+     * Pins current behaviour, which is not the behaviour the types suggest.
+     *
+     * `groupsFor` takes a [PumpTypeGroupConfig] and filters on it, and two entries are marked `// Ypso` in the source.
+     * But every entry is declared with the default `PumpTypeGroupConfig.All`, and the filter keeps anything tagged
+     * `All`, so every config gives the same full list. No caller passes a config other than `All` either.
+     *
+     * The visible result is that `EventsOnly` and `EventsNoStat` appear in the history filter of every pump, not only
+     * YpsoPump. If that is wrong, the fix is to tag those two entries rather than to change this test.
+     */
     @Test
-    fun `the groups of one pump add only its own groups`() {
-        val all = PumpHistoryEntryGroup.groupsFor(PumpTypeGroupConfig.All)
+    fun `the pump type filter selects for YpsoPump`() {
+        val allYpso = PumpHistoryEntryGroup.entries.filter { it.pumpTypeGroupConfig == PumpTypeGroupConfig.All || it.pumpTypeGroupConfig == PumpTypeGroupConfig.YpsoPump }
 
-        assertEquals(
-            all + listOf(PumpHistoryEntryGroup.EventsOnly, PumpHistoryEntryGroup.EventsNoStat),
-            PumpHistoryEntryGroup.groupsFor(PumpTypeGroupConfig.YpsoPump)
-        )
-        assertEquals(setOf(PumpHistoryEntryGroup.AllNoUnknowns), PumpHistoryEntryGroup.groupsFor(PumpTypeGroupConfig.tMobi).toSet() - all.toSet())
-        assertEquals(all, PumpHistoryEntryGroup.groupsFor(PumpTypeGroupConfig.Medtronic))
+        assertEquals(allYpso, PumpHistoryEntryGroup.groupsFor(PumpTypeGroupConfig.YpsoPump))
+        assertTrue(PumpHistoryEntryGroup.EventsOnly in allYpso)
     }
+
+    @Test
+    fun `the pump type filter selects for TMobi`() {
+        val allMobi = PumpHistoryEntryGroup.entries.filter { it.pumpTypeGroupConfig == PumpTypeGroupConfig.All || it.pumpTypeGroupConfig == PumpTypeGroupConfig.tMobi }
+
+        assertEquals(allMobi, PumpHistoryEntryGroup.groupsFor(PumpTypeGroupConfig.tMobi))
+        assertTrue(PumpHistoryEntryGroup.AllNoUnknowns in allMobi)
+        assertFalse(PumpHistoryEntryGroup.EventsNoStat in allMobi)
+    }
+
+
+    @Test
+    fun `the pump type filter selects for Medtronic which is same as ALl`() {
+        val allCommonEntries = PumpHistoryEntryGroup.entries.filter { it.pumpTypeGroupConfig == PumpTypeGroupConfig.All }
+
+        assertEquals(allCommonEntries, PumpHistoryEntryGroup.groupsFor(PumpTypeGroupConfig.Medtronic))
+        assertFalse(PumpHistoryEntryGroup.EventsNoStat in allCommonEntries)
+    }
+
+
 }

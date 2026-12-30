@@ -1,7 +1,9 @@
 package app.aaps.pump.common.defs
 
+import androidx.compose.ui.input.key.Key.Companion.R
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.pump.common.PumpCommonStrings
+import kotlin.jvm.JvmStatic
 
 /**
  * This file was taken from GGC - GNU Gluco Control (ggc.sourceforge.net), application for diabetes
@@ -36,10 +38,29 @@ enum class PumpHistoryEntryGroup(val text: TextRef, val pumpTypeGroupConfig: Pum
 
     ;
 
+    fun getDisplayValue(): String {
+        return text.toString()
+    }
+
+
     companion object {
 
+        @JvmStatic var filteredEntries: List<PumpHistoryEntryGroup> = mutableListOf()
+
+        fun filterByGroupConfig(groupConfig: PumpTypeGroupConfig) {
+            this.filteredEntries = groupsFor(groupConfig)
+        }
+
+        // Group all shows all tagged with All, if you sepcify something different then you get All + SomethingElse
+
         /** The groups of every pump and the groups of [pumpTypeGroupConfig], in the order of declaration. */
-        fun groupsFor(pumpTypeGroupConfig: PumpTypeGroupConfig = PumpTypeGroupConfig.All): List<PumpHistoryEntryGroup> =
-            entries.filter { it.pumpTypeGroupConfig == PumpTypeGroupConfig.All || it.pumpTypeGroupConfig == pumpTypeGroupConfig }
+        fun groupsFor(pumpTypeGroupConfig: PumpTypeGroupConfig = PumpTypeGroupConfig.All): List<PumpHistoryEntryGroup> {
+            return if (pumpTypeGroupConfig == PumpTypeGroupConfig.All) {
+                entries.filter { it.pumpTypeGroupConfig == PumpTypeGroupConfig.All }
+            } else {
+                entries.filter { it.pumpTypeGroupConfig == PumpTypeGroupConfig.All || it.pumpTypeGroupConfig == pumpTypeGroupConfig }
+            }
+        }
+
     }
 }

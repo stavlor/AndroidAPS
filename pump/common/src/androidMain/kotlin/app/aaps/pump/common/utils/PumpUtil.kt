@@ -14,7 +14,6 @@ import app.aaps.pump.common.defs.PumpDriverState
 import app.aaps.pump.common.defs.PumpErrorType
 import app.aaps.pump.common.driver.connector.commands.data.CustomCommandTypeInterface
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
-import app.aaps.pump.common.events.EventPumpDriverStateChanged
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonDeserializationContext
 import com.google.gson.JsonDeserializer
@@ -24,8 +23,6 @@ import com.google.gson.JsonPrimitive
 import com.google.gson.JsonSerializationContext
 import com.google.gson.JsonSerializer
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.joda.time.DateTime
-import org.joda.time.format.ISODateTimeFormat
 import java.lang.reflect.Type
 
 open class PumpUtil constructor(
@@ -82,8 +79,6 @@ open class PumpUtil constructor(
     //private var driverStatusInternal: PumpDriverState
     private var pumpCommandType: PumpCommandType? = null
     var gson = GsonBuilder()
-        .registerTypeAdapter(DateTime::class.java,
-                             JsonSerializer<DateTime?> { json, typeOfSrc, context -> JsonPrimitive(ISODateTimeFormat.dateTime().print(json)) })
         .registerTypeAdapter(
             ByteArray::class.java,
             ByteArrayToStringAdapter())
@@ -158,9 +153,6 @@ open class PumpUtil constructor(
         }
 
     var customCommandType: CustomCommandTypeInterface? = null
-        // set(value) {
-        //     field = value
-        // }
 
     @Synchronized
     fun workWithStatusAndCommand(
@@ -182,7 +174,6 @@ open class PumpUtil constructor(
                 driverStatusInternal = driverStatusIn!!
                 this.pumpCommandType = null
                 //aapsLogger.debug(LTag.PUMP, "SetStatus: DriverStatus: " + driverStatusInternal);
-                //rxBus.send(EventPumpDriverStateChanged(driverStatusInternal))
                 updateCurrentActivity(driverStatusInternal, null)
             }
 
@@ -191,7 +182,6 @@ open class PumpUtil constructor(
             StatusChange.SetCommand -> {
                 driverStatusInternal = driverStatusIn!!
                 this.pumpCommandType = pumpCommandType
-                //rxBus.send(EventPumpDriverStateChanged(driverStatusInternal))
                 updateCurrentActivity(driverStatusInternal, pumpCommandType)
             }
 
@@ -202,7 +192,6 @@ open class PumpUtil constructor(
                 this.pumpCommandType = null
                 driverStatusInternal = PumpDriverState.ErrorCommunicatingWithPump
                 updateCurrentActivity(driverStatusInternal, null, errorTypeInternal)
-                //rxBus.send(EventPumpDriverStateChanged(driverStatusInternal))
                 //updateCurrentActivity(driverStatusInternal)
             }
         }
@@ -367,7 +356,6 @@ open class PumpUtil constructor(
     companion object {
 
         const val MAX_RETRY = 2
-        //private var driverStatus = PumpDriverState.Sleeping
 
         @JvmStatic var driverStatusInternal: PumpDriverState = PumpDriverState.Sleeping
         @JvmStatic private var errorTypeInternal: PumpErrorType? = null

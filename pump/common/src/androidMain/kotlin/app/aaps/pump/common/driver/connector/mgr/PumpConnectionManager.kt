@@ -5,12 +5,11 @@ import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
-import app.aaps.core.interfaces.rx.bus.RxBus
 
 import app.aaps.pump.common.data.BasalProfileDto
 import app.aaps.pump.common.driver.connector.PumpConnectorInterface
 
-import app.aaps.pump.common.defs.PumpConfigurationTypeInterface
+import app.aaps.pump.common.driver.connector.commands.parameters.PumpConfigurationTypeInterface
 import app.aaps.pump.common.driver.connector.commands.data.AdditionalResponseDataInterface
 import app.aaps.pump.common.driver.connector.commands.data.CustomCommandTypeInterface
 import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
@@ -26,7 +25,6 @@ abstract class PumpConnectionManager constructor(
     val pumpStatus: PumpStatus,
     val pumpUtil: PumpUtil,
     val aapsLogger: AAPSLogger,
-    val rxBus: RxBus,
     val context: Context
 ) {
 
@@ -302,7 +300,7 @@ abstract class PumpConnectionManager constructor(
             commandType.name + " ${customCommandType.getKey()}"
         }
 
-        aapsLogger.info(TAG, "TANDEMDBG: Executing Command: ${commandTypeDescription}  - START ")
+        aapsLogger.info(TAG, "Executing Command: ${commandTypeDescription}  - START ")
 
         // TODO check if command is available, if not return error
 

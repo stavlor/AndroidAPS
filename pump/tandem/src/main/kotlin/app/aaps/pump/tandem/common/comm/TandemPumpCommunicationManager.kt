@@ -8,6 +8,8 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.common.data.PumpTimeDifferenceDto
 import app.aaps.pump.common.defs.PumpDriverState
 import app.aaps.pump.common.defs.PumpErrorType
+import app.aaps.pump.common.utils.fromEpochMilliseconds
+import app.aaps.pump.common.utils.now
 import app.aaps.pump.tandem.R
 import app.aaps.pump.tandem.common.comm.data.CommunicationListener
 import app.aaps.pump.tandem.common.comm.link.TandemLink
@@ -30,6 +32,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ApiVersionRespons
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.PumpVersionResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import com.jwoglom.pumpx2.pump.messages.response.qualifyingEvent.QualifyingEvent
+import kotlinx.datetime.LocalDateTime
 import org.joda.time.DateTime
 import java.util.concurrent.ConcurrentHashMap
 
@@ -377,9 +380,9 @@ class TandemPumpCommunicationManager(
 
             aapsLogger.info(LTag.PUMPCOMM, "TimeSinceResetResponse: $message")
 
-            val dtPump = DateTime(timeSince.currentTimeInstant.toEpochMilli())
+            val dtPump = LocalDateTime.fromEpochMilliseconds(timeSince.currentTimeInstant.toEpochMilli())
 
-            val pumpTimeDifference = PumpTimeDifferenceDto(DateTime.now(), dtPump)
+            val pumpTimeDifference = PumpTimeDifferenceDto(LocalDateTime.now(), dtPump)
             pumpStatus.pumpTime = pumpTimeDifference
 
             pumpUtil.driverStatus = PumpDriverState.Connected
@@ -449,7 +452,7 @@ class TandemPumpCommunicationManager(
 
 
     override fun onQualifyingEvents(events: Set<QualifyingEvent>) {
-        aapsLogger.info(TAG, "QE: onReceiveQualifyingEvent: %s (creating AAPS event)", events)
+        aapsLogger.info(TAG, "QE: onReceiveQualifyingEvent: [${events.joinToString { it.name }}] (creating AAPS event)")
         // we store all qualifying events
         rxBus.send(EventHandleQualifyingEvent(events = events, dateTime = System.currentTimeMillis()))
 

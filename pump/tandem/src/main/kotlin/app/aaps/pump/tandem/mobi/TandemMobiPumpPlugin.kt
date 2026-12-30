@@ -88,6 +88,7 @@ import app.aaps.pump.tandem.common.keys.TandemIntNonPreferenceKey
 import app.aaps.pump.tandem.common.keys.TandemIntPreferenceKey
 import app.aaps.pump.tandem.common.keys.TandemIntentPreferenceKey
 import app.aaps.pump.tandem.common.keys.TandemLongNonPreferenceKey
+import app.aaps.pump.tandem.common.keys.TandemStringNonPreferenceKey
 import app.aaps.pump.tandem.common.keys.TandemStringPreferenceKey
 import app.aaps.pump.tandem.common.service.TandemService
 import app.aaps.pump.tandem.mobi.ui.TandemUiController
@@ -198,11 +199,12 @@ class TandemMobiPumpPlugin(
     decimalFormatter = decimalFormatter,
     pumpEnactResultProvider = pumpEnactResultProvider,
     bolusProgressData = bolusProgressData,
-    ownPreferences =  TandemLongNonPreferenceKey.entries +
+    ownPreferences =
+        TandemLongNonPreferenceKey.entries +
         TandemStringPreferenceKey.entries +
         TandemIntPreferenceKey.entries  +
         TandemBooleanPreferenceKey.entries +
-        TandemIntentPreferenceKey.entries +
+        TandemStringNonPreferenceKey.entries +
         TandemIntNonPreferenceKey.entries,
     notificationManager = notificationManager
 ), Pump, PluginConstraints, PumpDataRefreshCapable {
@@ -219,6 +221,8 @@ class TandemMobiPumpPlugin(
         aapsLogger.debug(LTag.PUMP, model().model + " started (Tandem Mobi) - $version - dev version: ${versionInternal.devVersion}")
         // dbDataHandler.databaseStatistics() // this is just in case we want to debug database
 
+        //PumpHistoryEntryGroup.doTranslation(resourceHelper)
+        PumpHistoryEntryGroup.filterByGroupConfig(PumpTypeGroupConfig.tMobi)
         PumpHistoryPeriod.doTranslation(resourceHelper)
         SiteReminderPreset.doTranslation(resourceHelper)
         TandemCustomCommand.doTranslation(resourceHelper)
@@ -289,7 +293,7 @@ class TandemMobiPumpPlugin(
     override fun onStartScheduledPumpActions() {
 
         rxBus.toFlow(EventPumpConnectionParametersChanged::class)
-            .collectResilient(coroutineScope, aapsLogger, LTag.XDRIP, start = CoroutineStart.UNDISPATCHED)
+            .collectResilient(coroutineScope, aapsLogger, TAG, start = CoroutineStart.UNDISPATCHED)
             { reconnectAfterDataChange() }
 
         rxBus.toFlow(EventPumpForceDisconnect::class)
@@ -378,7 +382,7 @@ class TandemMobiPumpPlugin(
 
         var statusChanged = false
         val currentTime = System.currentTimeMillis() - 5000
-        val pumpAlarms = refreshEvent.refreshEvents.contains(RefreshData.PUMP_ALARMS)
+        var source = "UI"
 
         if (refreshEvent.refreshEvents.contains(RefreshData.PUMP_STATE_CHANGED)) {
             scheduleNextRefreshWithSpecifiedTime(PumpDataRefreshType.PumpStatus, currentTime)
@@ -393,14 +397,16 @@ class TandemMobiPumpPlugin(
             statusChanged = true
         }
 
-        if (pumpAlarms) {
+        if (refreshEvent.refreshEvents.contains(RefreshData.PUMP_ALARMS)) {
             scheduleNextRefreshWithSpecifiedTime(PumpDataRefreshType.Custom_3, currentTime)
             statusChanged = true
+            source = "Mobi QE"
         }
+
+        // TODO we could extend here with pumpAlerts, so that we could autoconfirm certain events
 
         if (statusChanged) {
             if (!commandQueue.statusInQueue()) {
-                val source = if (pumpAlarms) "Alarms" else "UI"
                 commandQueue.readStatus("Status Refresh ($source)")
             }
         }
@@ -1083,19 +1089,22 @@ class TandemMobiPumpPlugin(
 
     val baseBasalRateFlow = MutableStateFlow<PumpRate?>(null)
     override val baseBasalRate: PumpRate
-        get() = if (pumpStatus.basalsByHour == null) {
+        get() {
+            val basal = if (pumpStatus.basalsByHour == null) {
                 aapsLogger.debug(LTag.PUMP, "Profile is not set !")
-                pumpStatus.baseBasalRate = 0.0
-                baseBasalRateFlow.value = PumpRate(pumpStatus.baseBasalRate)
-                baseBasalRateFlow.value!!
+                0.0
             } else {
-                val basal = pumpStatus.basalProfileForHour
-                aapsLogger.debug(LTag.PUMP, "Basal for this hour is: $basal")
-                pumpStatus.baseBasalRate = basal
-                baseBasalRateFlow.value = PumpRate(basal)
-                baseBasalRateFlow.value!!
+                pumpStatus.basalProfileForHour.also {
+                    aapsLogger.debug(LTag.PUMP, "Basal for this hour is: $it")
+                }
             }
 
+            pumpStatus.baseBasalRate = basal
+
+            return PumpRate(basal).also {
+                baseBasalRateFlow.value = it
+            }
+        }
 
     private var bolusDeliveryType = BolusDeliveryType.Idle
 
@@ -1109,6 +1118,13 @@ class TandemMobiPumpPlugin(
         CancelDelivery
     }
 
+
+    override fun deliveredBasal(): List<Profile.ProfileValue>? =
+        if (!isDriverInitialized) null
+        else pumpStatus.basalsByHour
+            ?.mapIndexed { hour, rate ->
+                Profile.ProfileValue(hour * 3600, rate)
+            }
 
     private fun checkThatSettingsAreEnforced() {
 

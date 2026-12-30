@@ -26,10 +26,8 @@ import dev.zacsweers.metrox.viewmodel.ViewModelAssistedFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
-import org.junit.jupiter.api.Disabled
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
@@ -124,9 +122,7 @@ class TandemMobiConnectionWizardTest {
     }
 
     // BLE check
-
-    // @Disabled("Some problem needs to be checked")
-    // @Ignore
+    // @Disabled("Some weird problem with this one")
     // @Test
     // fun `when Bluetooth is off the host shows the message and OK closes the wizard`() {
     //     whenever(blePreCheck.checkBleReady()).thenReturn(BlePreCheckResult.BLE_NOT_ENABLED)

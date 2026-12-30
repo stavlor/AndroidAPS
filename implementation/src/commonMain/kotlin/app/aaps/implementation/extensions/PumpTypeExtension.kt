@@ -24,8 +24,8 @@ fun PumpType.Source.toUeSource(): Sources =
         PumpType.Source.Medtrum     -> Sources.Medtrum
         PumpType.Source.MDI         -> Sources.MDI
         PumpType.Source.VirtualPump -> Sources.VirtualPump
-        PumpType.Source.Tandem      -> Sources.Tandem
         PumpType.Source.EQuil       -> Sources.Equil
         PumpType.Source.Carelevo    -> Sources.Carelevo
+        PumpType.Source.Tandem      -> Sources.Tandem
         PumpType.Source.Unknown     -> Sources.Unknown
     }

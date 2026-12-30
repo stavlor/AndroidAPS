@@ -5,10 +5,9 @@ import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
 import app.aaps.pump.common.data.BasalProfileDto
 import app.aaps.pump.common.driver.connector.commands.parameters.PumpHistoryFilterInterface
-import app.aaps.pump.common.driver.connector.commands.response.ResultCommandResponse
 import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
-import app.aaps.pump.common.defs.PumpConfigurationTypeInterface
+import app.aaps.pump.common.driver.connector.commands.parameters.PumpConfigurationTypeInterface
 import app.aaps.pump.common.driver.connector.commands.data.AdditionalResponseDataInterface
 import app.aaps.pump.common.driver.connector.commands.data.CustomCommandTypeInterface
 import app.aaps.pump.common.data.PumpStatus
@@ -16,19 +15,16 @@ import app.aaps.pump.common.data.PumpTimeDifferenceDto
 import app.aaps.pump.common.defs.BolusData
 import app.aaps.pump.common.defs.TempBasalPair
 import app.aaps.pump.common.utils.PumpUtil
-import org.joda.time.DateTime
-
-
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 
 open class PumpDummyConnector(var pumpStatus: PumpStatus,
                               var pumpUtil: PumpUtil,
                               aapsLogger: AAPSLogger
 ) : PumpConnectorAbstract(aapsLogger) {
 
-    // var pumpStatus: YpsopumpPumpStatus? = null // ???
-
-    var successfulResponse =
-        ResultCommandResponse(PumpCommandType.GetBolus, true, null)
 
     var successfulResponseForSet =
         DataCommandResponse<AdditionalResponseDataInterface?>(PumpCommandType.SetBolus, true, null, null)
@@ -36,9 +32,7 @@ open class PumpDummyConnector(var pumpStatus: PumpStatus,
     var successfulBooleanResponseForSet =
         DataCommandResponse<Boolean?>(PumpCommandType.SetBolus, true, null, true)
 
-
     var supportedCommandsList: Set<PumpCommandType>
-
 
 
     override fun getSupportedCommands(): Set<PumpCommandType> {
@@ -162,15 +156,11 @@ open class PumpDummyConnector(var pumpStatus: PumpStatus,
 
     override fun getTime(): DataCommandResponse<PumpTimeDifferenceDto?> {
         return DataCommandResponse(
-            PumpCommandType.GetTime, true, null, PumpTimeDifferenceDto(DateTime.now(), DateTime.now())
+            PumpCommandType.GetTime, true, null, PumpTimeDifferenceDto(
+                Clock.System.now().toLocalDateTime(TimeZone.UTC),
+                Clock.System.now().toLocalDateTime(TimeZone.UTC))
         )
     }
-
-    // override fun getPumpStatus(): DataCommandResponse<AdditionalResponseDataInterface?> {
-    //     return DataCommandResponse(
-    //         PumpCommandType.GetPumpStatus, true, null, null)
-    //
-    // }
 
 
     override fun setTime(): DataCommandResponse<Boolean?> {

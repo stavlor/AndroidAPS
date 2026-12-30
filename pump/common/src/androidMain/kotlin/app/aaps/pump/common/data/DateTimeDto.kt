@@ -1,7 +1,7 @@
 package app.aaps.pump.common.data
 
 import app.aaps.core.utils.DateTimeUtil
-import org.joda.time.DateTime
+import kotlinx.datetime.LocalDateTime
 import java.util.*
 
 data class DateTimeDto constructor(var year: Int? = 0,
@@ -57,8 +57,8 @@ data class DateTimeDto constructor(var year: Int? = 0,
         return calendar.timeInMillis
     }
 
-    fun toLocalDateTime(): DateTime {
-        return DateTime(this.year!!, this.month!!, this.day!!, this.hour!!, this.minute!!, this.second!!)
+    fun toLocalDateTime(): LocalDateTime {
+        return LocalDateTime(this.year!!, this.month!!, this.day!!, this.hour!!, this.minute!!, this.second!!)
     }
 
 }
