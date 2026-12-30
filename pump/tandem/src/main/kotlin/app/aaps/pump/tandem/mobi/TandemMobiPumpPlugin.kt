@@ -8,6 +8,7 @@ import app.aaps.core.data.model.BS
 import app.aaps.core.data.plugin.PluginType
 import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.data.pump.defs.TimeChangeType
+import app.aaps.core.data.ue.LogSource
 import app.aaps.core.interfaces.constraints.Constraint
 import app.aaps.core.interfaces.constraints.PluginConstraints
 import app.aaps.core.interfaces.di.PumpDriver
@@ -48,6 +49,7 @@ import app.aaps.pump.common.data.PumpStatus
 
 import app.aaps.pump.common.sync.PumpSyncStorage
 import app.aaps.pump.common.utils.ProfileUtil
+import app.aaps.pump.tandem.common.TandemLogSource
 import app.aaps.pump.tandem.common.util.TandemPumpUtil
 
 import app.aaps.pump.common.R as Rc
@@ -208,6 +210,8 @@ class TandemMobiPumpPlugin(
         TandemIntNonPreferenceKey.entries,
     notificationManager = notificationManager
 ), Pump, PluginConstraints, PumpDataRefreshCapable {
+
+    override val logSources: List<LogSource> = listOf(TandemLogSource)
 
     // variables for handling statuses and history
     private var tandemService: TandemService? = null
