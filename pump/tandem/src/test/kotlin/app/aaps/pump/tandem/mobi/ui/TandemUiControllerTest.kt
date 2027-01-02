@@ -3,11 +3,11 @@ package app.aaps.pump.tandem.mobi.ui
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
 import app.aaps.core.interfaces.configuration.Config
-import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.ui.UiInteraction
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.common.defs.PumpHistoryEntryGroup
+import app.aaps.pump.tandem.common.alerts.TandemAlerts
 import app.aaps.pump.tandem.common.comm.TandemPumpCommunicationManager
 import app.aaps.pump.tandem.common.data.defs.RefreshData
 import app.aaps.pump.tandem.common.database.data.DbDataHandler
@@ -63,7 +63,7 @@ class TandemUiControllerTest {
     @Mock lateinit var preferences: Preferences
     @Mock lateinit var uiInteraction: UiInteraction
     @Mock lateinit var dbDataHandler: DbDataHandler
-    @Mock lateinit var notificationManager: NotificationManager
+    @Mock lateinit var tandemAlerts: TandemAlerts
     @Mock lateinit var tandemPumpConnector: TandemPumpConnector
     @Mock lateinit var config: Config
     @Mock lateinit var communicationManager: TandemPumpCommunicationManager
@@ -105,7 +105,7 @@ class TandemUiControllerTest {
             preferences = preferences,
             uiInteraction = uiInteraction,
             dbDataHandler = dbDataHandler,
-            notificationManager = notificationManager,
+            tandemAlerts = tandemAlerts,
             tandemPumpConnector = tandemPumpConnector,
             config = config
         )
@@ -328,13 +328,13 @@ class TandemUiControllerTest {
                 TandemQualifyingEventEntity(pumpSerial = 1, dateTime = time + 1000, name = "BATTERY", description = null)
             )
         )
-        ds.dataQE.value = mutableListOf()
-        val uiList = ds.dataQE.value!!
+        val oldList = ds.dataQE.value!!
 
         sut.refreshDatabase(DatabaseTarget.QUALIFYING_EVENTS, DatabaseQueryParameters())
 
-        // The same list object is filled, so observers that keep it see the new items.
-        assertThat(ds.dataQE.value).isSameInstanceAs(uiList)
+        // A new list object: Compose shows no change inside the list that it already has.
+        val uiList = ds.dataQE.value!!
+        assertThat(uiList).isNotSameInstanceAs(oldList)
         assertThat(uiList).hasSize(2)
         assertThat(uiList[0].name).isEqualTo(QualifyingEvent.ALARM)
         assertThat(uiList[0].description).isEqualTo("alarm 5")
@@ -365,10 +365,12 @@ class TandemUiControllerTest {
             historyLog = mock<HistoryLog>()
         )
         whenever(dbDataHandler.getHistoryRecords(params)).thenReturn(listOf(record))
-        ds.dataHistory.value = mutableListOf(record.copy(sequenceId = 1L))
+        val oldList = mutableListOf(record.copy(sequenceId = 1L))
+        ds.dataHistory.value = oldList
 
         sut.refreshDatabase(DatabaseTarget.PUMP_HISTORY, params)
 
+        assertThat(ds.dataHistory.value).isNotSameInstanceAs(oldList)
         assertThat(ds.dataHistory.value).containsExactly(record)
         assertThat(ds.dataHistoryLoaded.value).isTrue()
         verify(dbDataHandler).getHistoryRecords(params)

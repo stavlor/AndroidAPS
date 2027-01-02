@@ -1,6 +1,7 @@
 package app.aaps.pump.tandem.common.driver.connector
 
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TempRateStatusResponse
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ActiveAamBitsRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TempRateStatusRequest
 import app.aaps.core.data.model.BS
 import app.aaps.core.interfaces.logging.AAPSLogger
@@ -14,30 +15,30 @@ import app.aaps.core.interfaces.pump.PumpInsulin
 import app.aaps.core.interfaces.pump.defs.determineCorrectBolusSize
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
-import app.aaps.pump.common.data.BasalProfileDto
-import app.aaps.pump.common.data.PumpTimeDifferenceDto
-import app.aaps.pump.common.defs.BolusData
-import app.aaps.pump.common.defs.BolusType
+import app.aaps.pump.tandem.R
+import app.aaps.pump.tandem.common.data.BasalProfileDto
+import app.aaps.pump.tandem.common.data.PumpTimeDifferenceDto
+import app.aaps.pump.tandem.common.defs.BolusData
+import app.aaps.pump.tandem.common.defs.BolusType
 import app.aaps.pump.common.defs.PumpDriverState
-import app.aaps.pump.common.defs.PumpRunningState
+import app.aaps.pump.tandem.common.defs.PumpRunningState
 import app.aaps.pump.common.defs.TempBasalPair
-import app.aaps.pump.common.driver.connector.PumpConnectorAbstract
+import app.aaps.pump.tandem.common.driver.connector.PumpConnectorAbstract
 import app.aaps.pump.common.driver.connector.commands.data.AdditionalResponseDataInterface
-import app.aaps.pump.common.driver.connector.commands.data.CustomCommandTypeInterface
-import app.aaps.pump.common.driver.connector.commands.data.FirmwareVersionInterface
-import app.aaps.pump.common.driver.connector.commands.parameters.PumpHistoryFilterInterface
-import app.aaps.pump.common.driver.connector.commands.parameters.PumpConfigurationTypeInterface
-import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
+import app.aaps.pump.tandem.common.driver.connector.commands.data.CustomCommandTypeInterface
+import app.aaps.pump.tandem.common.driver.connector.commands.data.FirmwareVersionInterface
+import app.aaps.pump.tandem.common.driver.connector.commands.parameters.PumpHistoryFilterInterface
+import app.aaps.pump.tandem.common.driver.connector.commands.parameters.PumpConfigurationTypeInterface
+import app.aaps.pump.tandem.common.driver.connector.commands.response.DataCommandResponse
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
-import app.aaps.pump.common.utils.fromEpochMilliseconds
-import app.aaps.pump.common.utils.now
-import app.aaps.pump.common.R as Rpc
+import app.aaps.pump.tandem.common.alerts.TandemAlerts
+import app.aaps.pump.tandem.common.util.fromEpochMilliseconds
+import app.aaps.pump.tandem.common.util.now
 import app.aaps.pump.tandem.common.comm.TandemPumpCommunicationManager
 import app.aaps.pump.tandem.common.comm.link.TandemLinkFactory
 import app.aaps.pump.tandem.common.comm.TandemDataConverter
 import app.aaps.pump.tandem.common.data.defs.QuickBolusType
 import app.aaps.pump.tandem.common.data.defs.TandemCommandType
-import app.aaps.pump.tandem.common.data.defs.TandemNotificationType
 import app.aaps.pump.tandem.common.data.defs.TandemPumpApiVersion
 import app.aaps.pump.tandem.common.data.defs.TandemPumpSettingType
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
@@ -78,6 +79,7 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBatteryV1Re
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBatteryV2Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.GlobalMaxBolusSettingsRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HighestAamRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.InsulinStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBolusStatusV2Request
@@ -99,6 +101,7 @@ import com.jwoglom.pumpx2.pump.messages.response.control.SetMaxBolusLimitRespons
 import com.jwoglom.pumpx2.pump.messages.response.control.SetQuickBolusSettingsResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.SetTempRateResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.StopTempRateResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ActiveAamBitsResponse.AamType
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlarmStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlertStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BasalIQStatusResponse
@@ -108,10 +111,10 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Re
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBatteryAbstractResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.GlobalMaxBolusSettingsResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HighestAamResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.InsulinStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
-import com.jwoglom.pumpx2.pump.messages.response.currentStatus.MalfunctionBitmaskStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.PumpFeaturesV1Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.PumpFeaturesV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.PumpGlobalsResponse
@@ -145,7 +148,8 @@ class TandemPumpConnector(var tandemPumpStatus: TandemPumpStatus,
                           private var tandemDataConverter: TandemDataConverter,
                           var bolusProgressData: BolusProgressData,
                           private val linkFactory: TandemLinkFactory,
-                          val tandemProfileManagement: TandemProfileManagement
+                          val tandemProfileManagement: TandemProfileManagement,
+                          private val tandemAlerts: TandemAlerts
 ): PumpConnectorAbstract(aapsLogger = aapsLogger) {
 
     private var tandemPumpCommunicationManager: TandemPumpCommunicationManager? = null
@@ -653,7 +657,7 @@ class TandemPumpConnector(var tandemPumpStatus: TandemPumpStatus,
         }
 
         aapsLogger.error(TAG, "Bolus $startedBolusId could not be confirmed (initiated=$initiated, pumpAnswered=$pumpAnswered). Counted as given: $requested U.")
-        tandemPumpUtil.sendNotification(TandemNotificationType.TandemBolusNotConfirmed)
+        tandemAlerts.bolusNotConfirmed()
         sendBolusEvent(bolusEvent = TandemBolusEvent.DeliveryDone)
 
         return DataCommandResponse(
@@ -692,7 +696,7 @@ class TandemPumpConnector(var tandemPumpStatus: TandemPumpStatus,
             TandemBolusEvent.DeliveryDone -> {
                 tandemPumpStatus.activeBolusData = null
 
-                bolusProgressData.updateProgress(percent = 100, status = TextRef.AndroidRes(Rpc.string.bolus_finished_post_bolus))
+                bolusProgressData.updateProgress(percent = 100, status = TextRef.AndroidRes(R.string.bolus_finished_post_bolus))
             }
         }
 
@@ -1218,54 +1222,34 @@ class TandemPumpConnector(var tandemPumpStatus: TandemPumpStatus,
     }
 
 
+    /**
+     * Reads whether the pump has a malfunction. The pump gives the id of its most important alert, alarm or malfunction (AAM),
+     * and the same id can be an alert, an alarm or a malfunction. So with such an id, pumpX2 compares it with the active alerts,
+     * alarms and malfunctions ([NotificationBundle]). All three are needed: with one not read, the answer is "not known".
+     */
     private fun getMalfunctions(): DataCommandResponse<AdditionalResponseDataInterface?> {
-        // NOTE: MalfunctionStatusResponse returns data which is not always necessarily
-        // reflective of an actual malfunction. If the codeA matches an active alarm or alert,
-        // we ignore the malfunction in favor of notifying for that specific alert code.
-        // As a result, we will actually re-fetch the current alarm and alert state here
-        // to then use pumpx2's NotificationBundle filtering logic to prevent errant notifications.
         aapsLogger.info(LTag.PUMPCOMM, "getMalfunctions")
 
-        val responseMessage: MalfunctionBitmaskStatusResponse? = getCommunicationManager()
-            ?.sendCommand(MalfunctionStatusRequest()) as MalfunctionBitmaskStatusResponse?
+        val highest = getCommunicationManager()?.sendCommand(HighestAamRequest()) as HighestAamResponse?
+            ?: return malfunctionsNotRead("HighestAamRequest")
+        if (!highest.hasMalfunction()) return malfunctionsRead(null)
 
-        return if (responseMessage!=null) {
+        val alerts = getCommunicationManager()?.sendCommand(AlertStatusRequest()) ?: return malfunctionsNotRead("AlertStatusRequest")
+        val alarms = getCommunicationManager()?.sendCommand(AlarmStatusRequest()) ?: return malfunctionsNotRead("AlarmStatusRequest")
+        // pumpX2 takes the first one when it has it. The second one is for a pump that does not know it.
+        val malfunctions = getCommunicationManager()?.sendCommand(ActiveAamBitsRequest(byteArrayOf(AamType.MALFUNCTION.id().toByte())))
+            ?: getCommunicationManager()?.sendCommand(MalfunctionStatusRequest())
+            ?: return malfunctionsNotRead("MalfunctionStatusRequest")
 
-            val bundle = NotificationBundle()
-            val alertResponse: AlertStatusResponse? = getCommunicationManager()
-                ?.sendCommand(AlertStatusRequest()) as AlertStatusResponse?
-            if (alertResponse != null) {
-                bundle.add(alertResponse)
-            }
-
-            val alarmResponse: AlarmStatusResponse? = getCommunicationManager()
-                ?.sendCommand(AlarmStatusRequest()) as AlarmStatusResponse?
-            if (alarmResponse != null) {
-                bundle.add(alarmResponse)
-            }
-
-            // if after adding the malfunction response to the bundle
-            // it is automatically excluded, then ignore it
-            bundle.add(responseMessage)
-            val malfunctionMatchesActiveAlertOrAlarm = bundle.get().none { it is MalfunctionBitmaskStatusResponse }
-
-            val malfunctionStatusDto = MalfunctionStatusDto(malfunctionMatchesActiveAlertOrAlarm)
-            malfunctionStatusDto.parse(responseMessage.cargo)
-
-
-            DataCommandResponse(
-                PumpCommandType.CustomCommand, true,
-                null,
-                malfunctionStatusDto
-            )
-        } else {
-            DataCommandResponse(
-                PumpCommandType.CustomCommand, false,
-                "Error getting response from sending MalfunctionStatusRequest: null",
-                null
-            )
-        }
+        val active = NotificationBundle().add(highest).add(alerts).add(alarms).add(malfunctions).get()
+        return malfunctionsRead(active.filterIsInstance<HighestAamResponse>().firstOrNull()?.errorString)
     }
+
+    private fun malfunctionsRead(code: String?): DataCommandResponse<AdditionalResponseDataInterface?> =
+        DataCommandResponse(PumpCommandType.CustomCommand, true, null, MalfunctionStatusDto(code))
+
+    private fun malfunctionsNotRead(request: String): DataCommandResponse<AdditionalResponseDataInterface?> =
+        DataCommandResponse(PumpCommandType.CustomCommand, false, "Error getting response from sending $request: null", null)
 
 
     private fun getQuickBolus(): DataCommandResponse<AdditionalResponseDataInterface?> {

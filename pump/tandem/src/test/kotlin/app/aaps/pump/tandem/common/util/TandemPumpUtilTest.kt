@@ -9,7 +9,6 @@ import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.pump.common.defs.PumpDriverState
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
 import app.aaps.pump.tandem.common.data.defs.RefreshData
-import app.aaps.pump.tandem.common.data.defs.TandemNotificationType
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
 import app.aaps.pump.tandem.common.driver.connector.def.TandemCustomCommand
 import app.aaps.pump.tandem.common.events.EventRefreshPumpData
@@ -55,7 +54,7 @@ class TandemPumpUtilTest : TestBaseWithProfile() {
 
         pumpStatus = TandemPumpStatus(rxBus, preferences, aapsLogger)
         pumpStatus.serialNumber = SERIAL
-        util = TandemPumpUtil(aapsLogger, rxBus, context, rh, notificationManager, pumpSync, preferences, pumpStatus)
+        util = TandemPumpUtil(aapsLogger, rxBus, context, rh, pumpSync, preferences, pumpStatus)
     }
 
     // ----- time and driver state -----
@@ -167,7 +166,7 @@ class TandemPumpUtilTest : TestBaseWithProfile() {
     @Test
     fun `a refresh of the pump status is sent on the bus`() {
         val bus = mock<RxBus>()
-        val utilWithBus = TandemPumpUtil(aapsLogger, bus, context, rh, notificationManager, pumpSync, preferences, pumpStatus)
+        val utilWithBus = TandemPumpUtil(aapsLogger, bus, context, rh, pumpSync, preferences, pumpStatus)
 
         utilWithBus.refreshPumpStatus(listOf(RefreshData.PUMP_ALARMS))
 
@@ -201,13 +200,6 @@ class TandemPumpUtilTest : TestBaseWithProfile() {
         verify(preferences).put(TandemStringPreferenceKey.PumpApiVersion, "")
         assertThat(pumpStatus.serialNumber).isEqualTo(0L)
         assertThat(util.errorDetails).isEmpty()
-    }
-
-    @Test
-    fun `a notification with parameters puts each parameter into the text`() {
-        util.sendNotification(TandemNotificationType.TimeDifferenceTooBig, 60, 120)
-
-        verify(rh).gs(TandemNotificationType.TimeDifferenceTooBig.resourceId, 60, 120)
     }
 
     // ----- bluetooth -----

@@ -2,20 +2,22 @@ package app.aaps.pump.tandem.common.driver
 
 import androidx.compose.runtime.compositionLocalOf
 import app.aaps.core.data.pump.defs.PumpDescription
-import app.aaps.core.data.pump.defs.PumpType
-import app.aaps.pump.common.defs.PumpRunningState
+import app.aaps.pump.tandem.common.defs.PumpRunningState
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.profile.Profile
 import app.aaps.core.interfaces.rx.bus.RxBus
+import app.aaps.pump.tandem.TandemMobiPumpModel
 import app.aaps.pump.tandem.common.data.defs.TandemPumpApiVersion
 import app.aaps.pump.common.data.PumpStatus
-import app.aaps.pump.common.defs.BasalProfileStatus
+import app.aaps.pump.common.defs.TempBasalPair
+import app.aaps.pump.tandem.common.defs.BasalProfileStatus
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.pump.common.defs.BolusData
-import app.aaps.pump.common.driver.connector.commands.parameters.PumpConfigurationTypeInterface
+import app.aaps.pump.tandem.common.defs.BolusData
+import app.aaps.pump.tandem.common.driver.connector.commands.parameters.PumpConfigurationTypeInterface
 import app.aaps.pump.tandem.common.comm.ui.TandemUIDataStore
 import app.aaps.pump.tandem.common.comm.ui.TandemUiStateWriter
+import app.aaps.pump.tandem.common.data.PumpTimeDifferenceDto
 import app.aaps.pump.tandem.common.data.SemaphoreInfoDto
 import app.aaps.pump.tandem.common.driver.connector.response.HomeScreenMirrorDto
 import app.aaps.pump.tandem.common.driver.connector.response.PumpVersionDto
@@ -46,7 +48,7 @@ var LocalTandemDataStore = compositionLocalOf { tandemUiDataStore }
 class TandemPumpStatus(val rxBus: RxBus,
                        val preferences: Preferences,
                        private val aapsLogger: AAPSLogger
-) : PumpStatus(PumpType.TANDEM_MOBI_BT) {
+) : PumpStatus(TandemMobiPumpModel) {
 
     companion object {
         // Safety backstop: the UI workflow latch (preventQueueExecution / preventConnect) is
@@ -88,6 +90,46 @@ class TandemPumpStatus(val rxBus: RxBus,
         set(value) {
             semaphoreInfoFlow.value = value
         }
+
+    // Last bolus
+    val lastBolusDataFlow = MutableStateFlow<BolusData?>(null)
+    var lastBolusData: BolusData?
+        get() = lastBolusDataFlow.value
+        set(value) {
+            lastBolusDataFlow.value = value
+        }
+
+    // The bolus that runs now
+    val activeBolusDataFlow = MutableStateFlow<BolusData?>(null)
+    var activeBolusData: BolusData?
+        get() = activeBolusDataFlow.value
+        set(value) {
+            activeBolusDataFlow.value = value
+        }
+
+    val pumpAddressFlow = MutableStateFlow("-")
+    var pumpAddress: String
+        get() = pumpAddressFlow.value
+        set(value) {
+            pumpAddressFlow.value = value
+        }
+
+    val pumpRunningStateFlow = MutableStateFlow(PumpRunningState.Unknown)
+    var pumpRunningState: PumpRunningState
+        get() = pumpRunningStateFlow.value
+        set(value) {
+            pumpRunningStateFlow.value = value
+        }
+
+    val currentTempBasalFlow = MutableStateFlow<TempBasalPair?>(null)
+    override var currentTempBasal: TempBasalPair?
+        get() = currentTempBasalFlow.value
+        set(value) {
+            super.currentTempBasal = value // sets the estimated end
+            currentTempBasalFlow.value = value
+        }
+
+    var pumpTime: PumpTimeDifferenceDto? = null
 
     var baseBasalRate = 0.0
     var basalProfileStatus = BasalProfileStatus.NotInitialized
@@ -169,10 +211,10 @@ class TandemPumpStatus(val rxBus: RxBus,
 
     fun initSettings() {
         activeProfileName = "UNKNOWN"
-        reservoirRemainingUnits = 0.0
+        reservoirRemainingUnits = null
         basalProfileStatus = BasalProfileStatus.NotInitialized
         reservoirFullUnits = when {
-            pumpType == PumpType.TANDEM_MOBI_BT -> 200
+            pumpType == TandemMobiPumpModel -> 200
             else -> 300
         }
         batteryRemaining = 0

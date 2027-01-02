@@ -1,20 +1,20 @@
 package app.aaps.pump.tandem.common.driver.connector
 
 import android.content.Context
-import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.pump.BolusProgressData
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.pump.common.defs.BolusData
+import app.aaps.pump.tandem.common.defs.BolusData
 import app.aaps.pump.common.defs.PumpDriverState
-import app.aaps.pump.common.defs.PumpRunningState
+import app.aaps.pump.tandem.common.defs.PumpRunningState
 import app.aaps.pump.common.defs.TempBasalPair
-import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
+import app.aaps.pump.tandem.common.driver.connector.commands.response.DataCommandResponse
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
-import app.aaps.pump.common.utils.PumpUtil
-import app.aaps.pump.common.utils.toEpochMilliseconds
+import app.aaps.pump.tandem.common.alerts.TandemAlerts
+import app.aaps.pump.tandem.common.util.PumpUtil
+import app.aaps.pump.tandem.common.util.toEpochMilliseconds
 import app.aaps.pump.tandem.common.comm.TandemDataConverter
 import app.aaps.pump.tandem.common.comm.TandemPumpCommunicationManager
 import app.aaps.pump.tandem.common.comm.link.TandemLinkFactory
@@ -37,6 +37,7 @@ import app.aaps.pump.tandem.common.keys.TandemStringPreferenceKey
 import app.aaps.pump.tandem.common.util.TandemPumpUtil
 import app.aaps.shared.tests.AAPSLoggerTest
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.request.control.ChangeControlIQSettingsRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.ChangeTimeDateRequest
@@ -46,6 +47,7 @@ import com.jwoglom.pumpx2.pump.messages.request.control.SetMaxBolusLimitRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.SetQuickBolusSettingsRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.SetTempRateRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.StopTempRateRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ActiveAamBitsRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.AlarmStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.AlertStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.BasalLimitSettingsRequest
@@ -54,6 +56,7 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQInfoV2Req
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBatteryV1Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBatteryV2Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.GlobalMaxBolusSettingsRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HighestAamRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.InsulinStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.MalfunctionStatusRequest
@@ -73,6 +76,8 @@ import com.jwoglom.pumpx2.pump.messages.response.control.SetMaxBolusLimitRespons
 import com.jwoglom.pumpx2.pump.messages.response.control.SetQuickBolusSettingsResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.SetTempRateResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.StopTempRateResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ActiveAamBitsResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ActiveAamBitsResponse.AamType
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlarmStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlertStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BasalLimitSettingsResponse
@@ -80,6 +85,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV1Re
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBatteryV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.GlobalMaxBolusSettingsResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HighestAamResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.InsulinStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.MalfunctionBitmaskStatusResponse
@@ -119,7 +125,7 @@ abstract class TandemPumpConnectorTestBase {
     @Mock lateinit var rxBus: RxBus
     @Mock lateinit var preferences: Preferences
     @Mock lateinit var context: Context
-    @Mock lateinit var notificationManager: NotificationManager
+    @Mock lateinit var tandemAlerts: TandemAlerts
     @Mock lateinit var pumpSync: PumpSync
     @Mock lateinit var dataStore: TandemUiStateWriter
     @Mock lateinit var bolusProgressData: BolusProgressData
@@ -149,14 +155,14 @@ abstract class TandemPumpConnectorTestBase {
 
         pumpStatus = TandemPumpStatus(rxBus, preferences, aapsLogger)
         pumpStatus.tandemPumpFirmware = TandemPumpApiVersion.VERSION_3_5_MOBI
-        pumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, notificationManager, pumpSync, preferences, pumpStatus)
+        pumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, pumpSync, preferences, pumpStatus)
         PumpUtil.driverStatusInternal = PumpDriverState.Sleeping
         pumpUtil.preventReconnect = false
 
         val converter = TandemDataConverter(aapsLogger, pumpStatus, pumpUtil)
         connector = TandemPumpConnector(
             pumpStatus, pumpUtil, rxBus, rh, preferences, aapsLogger, converter, bolusProgressData, linkFactory,
-            profileManagement
+            profileManagement, tandemAlerts
         )
 
         comm = mock()
@@ -921,46 +927,79 @@ class TandemPumpConnectorTest : TandemPumpConnectorTestBase() {
         assertThat(connector.executeCustomCommand(TandemCustomCommand.DISMISS_ALERT, 12L).isSuccess).isFalse()
     }
 
-    @Test
-    fun `malfunctions are read together with the alerts and alarms`() {
+    /** A pump with these active. The malfunction bits are read with the newer request, or with the older one when [newer] is false. */
+    private fun pumpWith(highest: HighestAamResponse, alerts: Long = 0, alarms: Long = 0, malfunctions: Long = 0, newer: Boolean = true) {
         responder = {
             when (it) {
-                is MalfunctionStatusRequest -> MalfunctionBitmaskStatusResponse(0L, 0L)
-                is AlertStatusRequest       -> AlertStatusResponse(BigInteger.ZERO)
-                is AlarmStatusRequest       -> AlarmStatusResponse(BigInteger.ZERO)
+                is HighestAamRequest        -> highest
+                is AlertStatusRequest       -> AlertStatusResponse(BigInteger.valueOf(alerts))
+                is AlarmStatusRequest       -> AlarmStatusResponse(BigInteger.valueOf(alarms))
+                is ActiveAamBitsRequest     -> if (newer) ActiveAamBitsResponse(BigInteger.ZERO, BigInteger.valueOf(malfunctions), AamType.MALFUNCTION) else null
+                is MalfunctionStatusRequest -> MalfunctionBitmaskStatusResponse(BigInteger.valueOf(malfunctions))
                 else                        -> null
             }
         }
+    }
 
-        val response = connector.executeCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, null)
+    private fun readMalfunction(): MalfunctionStatusDto =
+        connector.executeCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, null).also { assertThat(it.isSuccess).isTrue() }.value as MalfunctionStatusDto
 
-        assertThat(sent.map { it.javaClass })
-            .containsExactly(MalfunctionStatusRequest::class.java, AlertStatusRequest::class.java, AlarmStatusRequest::class.java)
-            .inOrder()
-        assertThat(response.isSuccess).isTrue()
-        assertThat(response.value).isInstanceOf(MalfunctionStatusDto::class.java)
+    @Test
+    fun `a pump with nothing active has no malfunction, and one read says so`() {
+        pumpWith(HighestAamResponse(0, 0, ByteArray(3)))
+
+        assertThat(readMalfunction().code).isNull()
+        assertThat(sent.map { it.javaClass }).containsExactly(HighestAamRequest::class.java)
+    }
+
+    /** The values of the test in pumpX2 (`NotificationBundleTest`). */
+    @Test
+    fun `a malfunction has the code that the pump shows`() {
+        pumpWith(HighestAamResponse(12, 0x2071, byteArrayOf(4, -1, -1)), malfunctions = 1L shl 12)
+
+        assertThat(readMalfunction().code).isEqualTo("12-0x2071")
+        assertThat(sentOf<ActiveAamBitsRequest>().single().cargo).isEqualTo(byteArrayOf(4))
+        assertThat(sentOf<MalfunctionStatusRequest>()).isEmpty()
     }
 
     @Test
-    fun `malfunctions are read also when the alerts and alarms have no answer`() {
-        responder = {
-            when (it) {
-                is MalfunctionStatusRequest -> MalfunctionBitmaskStatusResponse(0L, 0L)
-                else                        -> null
-            }
+    fun `a pump that does not know the newer request is asked with the older one`() {
+        pumpWith(HighestAamResponse(12, 0x2071, byteArrayOf(4, -1, -1)), malfunctions = 1L shl 12, newer = false)
+
+        assertThat(readMalfunction().code).isEqualTo("12-0x2071")
+    }
+
+    /** The same id is an alert, an alarm or a malfunction. */
+    @Test
+    fun `an active alert or alarm with the id is no malfunction`() {
+        pumpWith(HighestAamResponse(2, 0x2001, ByteArray(3)), alarms = 1L shl 2)
+        assertThat(readMalfunction().code).isNull()
+
+        pumpWith(HighestAamResponse(2, 0x2001, ByteArray(3)), alerts = 1L shl 2)
+        assertThat(readMalfunction().code).isNull()
+    }
+
+    @Test
+    fun `an id that is not an active malfunction is none`() {
+        pumpWith(HighestAamResponse(12, 0x2071, ByteArray(3)), malfunctions = 1L shl 3)
+
+        assertThat(readMalfunction().code).isNull()
+    }
+
+    /** With one answer lost it is not known what the id is, so the alert of a malfunction must not end, and none may start. */
+    @Test
+    fun `malfunctions fail when one of the answers is lost`() {
+        listOf(HighestAamRequest::class, AlertStatusRequest::class, AlarmStatusRequest::class).forEach { lost ->
+            pumpWith(HighestAamResponse(12, 0x2071, byteArrayOf(4, -1, -1)), malfunctions = 1L shl 12)
+            val answer = responder
+            responder = { if (lost.isInstance(it)) null else answer(it) }
+
+            assertWithMessage(lost.simpleName).that(connector.executeCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, null).isSuccess).isFalse()
         }
-
-        val response = connector.executeCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, null)
-
-        assertThat(response.isSuccess).isTrue()
-    }
-
-    @Test
-    fun `malfunctions with no answer fail and read nothing more`() {
-        val response = connector.executeCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, null)
-
-        assertThat(response.isSuccess).isFalse()
-        assertThat(sent).hasSize(1)
+        pumpWith(HighestAamResponse(12, 0x2071, byteArrayOf(4, -1, -1)), malfunctions = 1L shl 12)
+        val answer = responder
+        responder = { if (it is ActiveAamBitsRequest || it is MalfunctionStatusRequest) null else answer(it) }
+        assertThat(connector.executeCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, null).isSuccess).isFalse()
     }
 
     @Test

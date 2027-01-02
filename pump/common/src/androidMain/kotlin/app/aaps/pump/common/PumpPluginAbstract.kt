@@ -3,9 +3,9 @@ package app.aaps.pump.common
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import app.aaps.core.data.pump.defs.ManufacturerType
+import app.aaps.core.data.pump.defs.GenericPump
 import app.aaps.core.data.pump.defs.PumpDescription
-import app.aaps.core.data.pump.defs.PumpType
+import app.aaps.core.data.pump.defs.PumpModel
 import app.aaps.core.data.pump.defs.TimeChangeType
 import app.aaps.core.interfaces.constraints.PluginConstraints
 import app.aaps.core.interfaces.logging.AAPSLogger
@@ -63,7 +63,7 @@ import kotlin.time.Duration.Companion.seconds
 abstract class PumpPluginAbstract protected constructor(
     pluginDescription: PluginDescription,
     ownPreferences: List<NonPreferenceKey> = emptyList(),
-    pumpType: PumpType,
+    pumpType: PumpModel,
     rh: ResourceHelper,
     aapsLogger: AAPSLogger,
     preferences: Preferences,
@@ -105,7 +105,7 @@ abstract class PumpPluginAbstract protected constructor(
     protected var isRefresh = false
     protected val statusRefreshMap: MutableMap<PumpDataRefreshType?, Long?> = mutableMapOf()
 
-    var pumpType: PumpType = PumpType.GENERIC_AAPS
+    var pumpType: PumpModel = GenericPump
         set(value) {
             field = value
             pumpDescription.fillFor(value)
@@ -139,7 +139,7 @@ abstract class PumpPluginAbstract protected constructor(
     }
 
     override suspend fun onStop() {
-        aapsLogger.debug(LTag.PUMP, model().model + " onStop()")
+        aapsLogger.debug(LTag.PUMP, model().description + " onStop()")
         if (hasService()) {
             serviceConnection?.let { serviceConnection ->
                 context.unbindService(serviceConnection)
@@ -204,7 +204,7 @@ abstract class PumpPluginAbstract protected constructor(
         return getOperationNotSupportedWithCustomText(R.string.pump_operation_not_supported_by_pump_driver)
     }
 
-    override fun isThisProfileSet(profile: PumpProfile): Boolean {
+    override suspend fun isThisProfileSet(profile: PumpProfile): Boolean {
         aapsLogger.debug(LTag.PUMP, "isThisProfileSet [PumpPluginAbstract] - Not implemented.")
         return true
     }
@@ -215,7 +215,7 @@ abstract class PumpPluginAbstract protected constructor(
 
     override val lastBolusTime: StateFlow<Long?> by lazy { pumpStatusData.lastBolusTimeFlow.mapState { it?.time } }
 
-    override val reservoirLevel: StateFlow<PumpInsulin> by lazy { pumpStatusData.reservoirRemainingUnitsFlow.mapState(::PumpInsulin) }
+    override val reservoirLevel: StateFlow<PumpInsulin?> by lazy { pumpStatusData.reservoirRemainingUnitsFlow.mapState { it?.let(::PumpInsulin) } }
 
     override val batteryLevel: StateFlow<Int?> by lazy { pumpStatusData.batteryRemainingFlow }
 
@@ -282,7 +282,7 @@ abstract class PumpPluginAbstract protected constructor(
         return try {
             deliverBolus(detailedBolusInfo)
         } finally {
-            //triggerUIChange()
+            triggerUIChange()
         }
     }
 
@@ -316,7 +316,7 @@ abstract class PumpPluginAbstract protected constructor(
                     .comment(app.aaps.core.ui.R.string.ok)
             }
         } finally {
-            //triggerUIChange()
+            triggerUIChange()
         }
     }
 
@@ -324,17 +324,15 @@ abstract class PumpPluginAbstract protected constructor(
         rxBus.send(EventCustomActionsChanged())
     }
 
-    protected open fun doCustomScheduledActions() {
+    /** What a driver does once a minute besides the status reads, see [startRefreshOfPumpCommands]. */
+    protected open fun doCustomScheduledActions() {}
 
-    }
-
-    override fun manufacturer(): ManufacturerType = pumpType.manufacturer()
-    override fun model(): PumpType = pumpType
+    override fun model(): PumpModel = pumpType
     override fun canHandleDST(): Boolean = pumpDriverConfigurationInternal.canHandleDST
 
     protected abstract fun deliverBolus(detailedBolusInfo: DetailedBolusInfo): PumpEnactResult
 
-    //protected abstract fun triggerUIChange()
+    protected abstract fun triggerUIChange()
 
     private fun getOperationNotSupportedWithCustomText(resourceId: Int): PumpEnactResult =
         pumpEnactResultProvider().success(false).enacted(false).comment(resourceId)
@@ -378,9 +376,8 @@ abstract class PumpPluginAbstract protected constructor(
                 try {
                     if (isDriverInitialized && !isInPreventConnectMode()) {
                         val statusRefresh = workWithStatusRefresh(PumpDataRefreshAction.GetData, null, null)
-                        if (doWeHaveAnyStatusNeededRefereshing(statusRefresh) && !commandQueue.statusInQueue()) {
+                        if (doWeHaveAnyStatusNeededRefereshing(statusRefresh) && !commandQueue.statusInQueue())
                             commandQueue.readStatus("Scheduled Status Refresh")
-                        }
                         doCustomScheduledActions()
                     }
                 } catch (e: CancellationException) {
@@ -426,10 +423,10 @@ abstract class PumpPluginAbstract protected constructor(
 
 
     protected fun doWeHaveAnyStatusNeededRefereshing(statusRefresh: Map<PumpDataRefreshType?, Long?>?): Boolean {
-        //aapsLogger.debug(LTag.PUMP, "Do we have status needed to refresh: $statusRefresh, currentTime=${System.currentTimeMillis()}")
+        aapsLogger.debug(LTag.PUMP, "Do we have status needed to refresh: $statusRefresh, currentTime=${System.currentTimeMillis()}")
         for ((key, value) in statusRefresh!!) {
             if (value == null) {
-                //aapsLogger.error(LTag.PUMP, "We got key ($key}) with value null.")
+                aapsLogger.error(LTag.PUMP, "We got key ($key}) with value null.")
                 continue
             }
             if (value > 0 && System.currentTimeMillis() > value) {

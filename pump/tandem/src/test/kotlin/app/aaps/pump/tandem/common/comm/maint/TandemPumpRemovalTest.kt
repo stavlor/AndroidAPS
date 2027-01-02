@@ -1,17 +1,14 @@
 package app.aaps.pump.tandem.common.comm.maint
 
-import app.aaps.core.interfaces.notifications.NotificationId
-import app.aaps.core.interfaces.notifications.NotificationLevel
-import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.pump.PumpEnactResult
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.queue.CommandQueue
-import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.Event
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.pump.common.events.EventPumpForceDisconnect
+import app.aaps.pump.tandem.common.alerts.TandemAlerts
+import app.aaps.pump.tandem.common.events.EventPumpForceDisconnect
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
 import app.aaps.pump.tandem.common.keys.TandemLongNonPreferenceKey
 import app.aaps.pump.tandem.common.keys.TandemStringPreferenceKey
@@ -37,7 +34,6 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
-import org.mockito.kotlin.anyVararg
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.eq
@@ -57,8 +53,7 @@ class TandemPumpRemovalTest {
     @Mock lateinit var pumpSync: PumpSync
     @Mock lateinit var preferences: Preferences
     @Mock lateinit var tandemPumpUtil: TandemPumpUtil
-    @Mock lateinit var notificationManager: NotificationManager
-    @Mock lateinit var rh: ResourceHelper
+    @Mock lateinit var tandemAlerts: TandemAlerts
     @Mock lateinit var dateUtil: DateUtil
 
     private val aapsLogger = AAPSLoggerTest()
@@ -74,7 +69,6 @@ class TandemPumpRemovalTest {
         whenever(preferences.get(TandemStringPreferenceKey.PumpAddress)).thenReturn(ADDRESS)
         whenever(dateUtil.now()).thenReturn(NOW)
         whenever(dateUtil.timeString(any<Long>())).thenReturn("10:30")
-        whenever(rh.gs(any<Int>(), anyVararg<Any>())).thenReturn("not reached 10:30")
     }
 
     @AfterEach
@@ -83,7 +77,7 @@ class TandemPumpRemovalTest {
     }
 
     private fun TestScope.removal() = TandemPumpRemoval(
-        aapsLogger, rxBus, commandQueue, pumpSync, preferences, tandemPumpUtil, pumpStatus, notificationManager, rh, dateUtil, this
+        aapsLogger, rxBus, commandQueue, pumpSync, preferences, tandemPumpUtil, pumpStatus, tandemAlerts, dateUtil, this
     )
 
     private fun pumpState(tbrEnd: Long?) = PumpSync.PumpState(
@@ -104,7 +98,7 @@ class TandemPumpRemovalTest {
     }
 
     private fun verifyNoWarning() {
-        verify(notificationManager, never()).post(any(), any<String>(), any(), any<Int>(), anyOrNull(), any(), anyOrNull())
+        verify(tandemAlerts, never()).tempBasalMayRun(any())
     }
 
     @Test
@@ -176,9 +170,11 @@ class TandemPumpRemovalTest {
         verify(dateUtil, atLeastOnce()).timeString(end)
         verify(pumpSync).connectNewPump()
         verify(tandemPumpUtil).clearAllPairingData()
-        verify(notificationManager).post(
-            eq(NotificationId.PUMP_WARNING), eq("not reached 10:30"), eq(NotificationLevel.URGENT), any<Int>(), anyOrNull(), any(), anyOrNull()
-        )
+        // The warning comes last: the removal ends every other alert of the pump.
+        inOrder(tandemAlerts) {
+            verify(tandemAlerts).pumpRemoved()
+            verify(tandemAlerts).tempBasalMayRun("10:30")
+        }
     }
 
     @Test

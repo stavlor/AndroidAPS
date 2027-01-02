@@ -312,6 +312,13 @@ the qualifying event, and again through the status read after the alarm was clea
 range, the max basal and max bolus write, and R15 to R18 (marked "done" below). On 2026-12-16: R7 to R10 and R12 to R14. On 2026-12-17: R4 to R6 and R11. On 2026-12-22: R1 to R3. Before: the `TempRateStatusRequest` answer and its id (same as
 `SetTempRateResponse`, U1 pairing).
 
+**Pairing (2027-01-01)**
+
+- **Open.** The end of a pairing (`TandemPairingManager`): AAPS forgets the old pump first, and only then sets the
+  status 100, at which the plugin connects. Before, it was the other way round. It now runs in the application scope, so
+  it also ends when the wizard is closed. To test: pair the same pump again and another pump, and check that the first
+  status read comes and that the history has only one pump change.
+
 **Bolus**
 
 - R1. **Done (the user, 2026-12-22).** A normal bolus ends at once with the pump's amount: one record in AAPS, the amount the pump gave, no "not
@@ -321,7 +328,7 @@ range, the max basal and max bolus write, and R15 to R18 (marked "done" below). 
   `pollBolusUntilDone` stops on it and then reads the last bolus, and it compares the bolus id, so an old status of
   the bolus before cannot be taken for the new one. `cancelBolus` reads it as "finished or never started".
 - R3. **Done (the user, 2026-12-22).** A bolus with no answer for 30 s (phone out of range during the bolus): AAPS counts it in full and shows the
-  urgent "not confirmed" message (`settleBolus`, `TANDEM_BOLUS_NOT_CONFIRMED`); at the next history read (up to 5 min
+  urgent "not confirmed" message (`settleBolus`, now `TandemAlertKind.BOLUS_NOT_CONFIRMED`); at the next history read (up to 5 min
   later, since the fix of 2026-12-21) the history sets the amount the pump gave on the same record. Whether 30 s is
   the best wait is hard to test and is not measured: a wait that is too short only gives an early "not confirmed"
   message. The record is still right: `settleBolus` finds the bolus by its id when the pump answers again, and the
@@ -406,6 +413,53 @@ range, the max basal and max bolus write, and R15 to R18 (marked "done" below). 
 | D7 Pump's answer checked | PASS (the user, 2026-12-28; the TBR paths after a lost answer are tested on the emulator only, they are hard to make on a real pump. 2026-12-15: bolus and profile checked, temp basal checked once after a lost answer; the profile write that fails halfway fixed by the user 2026-12-28, unit tests and scenarios pass, tested on the real pump by the user 2026-12-28 (R25); the quick bolus write tested on the real pump by the user, 2026-12-16, R14) | **Fixed:** `checkThatSettingsAreEnforced` (also the quick bolus write, `setQuickBolus` now returns its result) now keeps the result of each write: `setMaxBolus` and `setMaxBasal` check the pump's status, and a failed write is reported with `TandemPumpSettingsFailedToUpdate`, not as updated. **Bolus (`TandemPumpConnector.sendBolus`), fixed 2026-12-13 (finding 2):** a lost `InitiateBolusResponse`, 30 s with no `CurrentBolusStatusResponse`, a failed `getBolus()` after the delivery, and REQUESTING to ALREADY_DELIVERED with DELIVERING never seen all go to `settleBolus`, which compares the pump's last bolus id with the id from the permission. The 30 s case was tested on the real pump by the user (2026-12-22, R3); the other paths on the emulator only. Scenarios since 2026-12-15 for each path (see "Other safety points"): no status answer for 30 s, the last bolus not readable, the last bolus id late, and the history correcting a bolus counted in full. Fixed 2026-12-15: a bolus stop that is lost is reported to the user (scenario `aStopThatIsLostIsReported`). **Temp basal (`TandemMobiPumpPlugin`):** done 2026-12-14 (list items 1, 2): after a lost answer `tbrStartedWithLostAnswer` and `sendCancelTbrToPump` read the pump once and report what it does; the AAPS record comes later from the history, so the two scenarios stay FAIL by design. Since 2026-12-15 the next status read ends a TBR the pump no longer runs (D4); since 2026-12-15 a TBR started with a lost answer is stored in AAPS at once with its real pump id (`TempRateStatusRequest`, see "Other safety points"). Fixed 2026-12-12 (finding 3, safety): `readTBR` returns three states (running, none, unknown); on unknown `cancelTempBasal` and `setTempBasalPercent` fail and AAPS keeps what it has. Tested on the emulator only (hard to make on a real pump). **Profile (`sendBasalProfile`):** fixed (2026-12-11): `checkResponse` now also catches a `StatusMessage` whose status is not OK, so a refused segment stops the write; a failed `deleteIDPSegment` stops the write too. More than `MAX_BOLUS_SEGMENTS` (16) segments: fixed (2026-12-11): nothing is written, the user gets `TandemBasalProfileError` and the write is reported as failed, so AAPS keeps the old profile, which still matches the pump. The log text and the dead cut of `segmentCount` were cleaned up too. Fixed 2026-12-28 (the user): a failure halfway no longer leaves a half written profile active. The write goes to the AAPS profile that is not active and switches only after the read-back matches (see "Profile write with two AAPS profiles"). Scenarios pass and tested on the real pump by the user (2026-12-28, R25). Fixed 2026-12-12: after success `basalsByHour` is read back from the pump. |
 | D8 User told | PASS (the user, 2026-12-28; fixed 2026-12-13; the alarms tested on the real pump by the user, 2026-12-15; the alarm for a lost bolus stop is tested on the emulator only, it is hard to make on a real pump) | Fixed 2026-12-13: alarms raised by the pump are shown (`TandemNotificationsProcessor`, one urgent notification per alarm). An ALARM qualifying event makes the `Custom_3` refresh (read the alarms only) due and queues a status read; the 5 minute PumpStatus read is the base. On the emulator only the event path is tested. On the real pump (the user, 2026-12-15) both paths work: the alarm came through the qualifying event, and after the user cleared it, it came again through the status read. So no emulator scenario for the 5 minute path is planned (it would need a hook to hold back the events and take more than 5 minutes). Fixed 2026-12-13: a bolus the pump stopped is stored with the amount given and returns `success(false)` with a message (a stop by the user stays a success); the last bolus is used only when its id matches ours. A bolus the pump cannot confirm is counted in full and the user gets the urgent `TandemBolusNotConfirmed` notification. Fixed 2026-12-15: a bolus stop that is lost gives an urgent alarm (`tandem_bolus_not_stopped`). Tested on the emulator only (`aStopThatIsLostIsReported`; hard to make on a real pump). |
 | D9 Remove a dead pump | PASS (fixed 2026-12-13; removing the pump out of range tested on the real pump by the user, 2026-12-15) | `TandemPumpRemoval` (called by `tearDownExistingPump`, runs in the application scope, so it ends also without the screen): (1) a temp basal AAPS has is cancelled through the queue; (2) disconnect, Bluetooth bond removed, pairing data cleared; (3) `pumpSync.connectNewPump()`, `resetPumpSettings()` (since 2026-12-15 also `pumpRunningState` = Unknown, so the overview shows no old pump; U6), `LastTbrId` removed (since 2026-12-17; it was set to 0 before); (4) when the pump was not reached, an urgent message says until when its temp basal may still run (a Mobi cannot stop it by hand). The `EventPumpForceDisconnect` handler (sent only by the removal) resets `firstRun`, `isDriverInitialized` and the TBR, and no longer uses `tandemService!!`. After a new pairing `reconnectAfterDataChange` sets `firstRun` before the connect (the queue read was faster) and queues `readStatus("New pump paired")`; before, a pump paired after a removal stayed not ready until the 5 minute refresh, and the test passed its pairing only because the old driver state was never cleared. `startRePairing` (no callers) deleted. The removal of a pump out of range takes as long as the queue's connection limit. |
+
+### A. Alerts (2027-01-01, real pump test OWED)
+
+The driver tells the user everything through `Alerts` of the core, with its own kinds. No entry of the shared
+`NotificationId` is used any more. Code: `common/alerts/`.
+
+- `TandemAlertKind`: the 30 kinds, each with what it does to dosing. Never change an id: the user's choice is stored
+  under it.
+- `TandemPumpAlarm` and `TandemPumpAlert`: the pump's own alarms and alerts, and what each says. One that AAPS does not
+  know is shown with the pump's own name: an alarm rings, an alert gives one chime.
+- `TandemPumpNotice`: one thing that the pump reports now, also a malfunction with its code.
+- `TandemAlerts`: raises and ends them. Only this class talks to `Alerts`.
+
+What changed for the user:
+
+- An alarm of the pump ends in AAPS when the pump does not report it any more. Before, the card stayed until the user
+  closed it, and it came back at each read while the alarm was active.
+- After an app restart the same alarm is the same occurrence, so a silence the user gave still holds.
+- A pairing code that is not valid rings until the pump is paired, also after an app restart. Without a paired pump the
+  app's own "pump unreachable" alarm does not come.
+- A profile with more than 16 segments and a failed command give one chime. Before, they rang until answered. A profile
+  that is not written also rings as the app's own "profile not set" alarm.
+- Information (settings changed, time set) ends by itself after 60 minutes.
+- Little insulin, a low battery and auto-off soon are warnings that the user cannot switch off. A cartridge change that is
+  not finished, a pump restart, a malfunction and the pump's own loop (Control-IQ, Basal-IQ) ring. While one of the
+  Actions screens is open the driver reads nothing, so a change that the user does in AAPS does not ring meanwhile.
+- Alerts about the pump's own CGM, a pairing that is done and a phone that was away are not shown
+  (`TandemPumpAlert.NOT_SHOWN`).
+
+How the pump is read: alarms, alerts and malfunctions, each time all three. Before, the read stopped at the first list that
+had something, so with an alarm active nobody saw the rest. A list that was not read ends no alert. An ALARM or MALFUNCTION
+event of the pump starts the read at once, an alert waits for the next status read (5 minutes).
+
+**A malfunction was never found before (fixed 2027-01-01).** The driver looked for `MalfunctionBitmaskStatusResponse` in
+the `NotificationBundle` of pumpX2, but since 1.9 the bundle gives a `HighestAamResponse` for a malfunction. So neither the
+lamp nor the notification screen showed one. Now `getMalfunctions` asks `HighestAamRequest` first. Only when that has an
+id, it also reads the alerts, the alarms and the malfunction bits, because the same id can be an alert, an alarm or a
+malfunction. The code (`12-0x2071`) is the one that the support of Tandem asks for. The cartridge screens and the
+start/stop screen leave a malfunction out of the list that the user must dismiss first: nobody can dismiss it.
+
+Open:
+
+- Not seen on a real pump: which alerts a Mobi really sends, and a malfunction. The emulator's answers for it are those of
+  the pumpX2 test (`UNVERIFIED` in the code).
+- There is no action for the pump (rule A5): `TandemCustomCommand.DISMISS_ALERT` was never tried with an alarm.
+- On a real pump: an alarm rings, it ends when the user clears it on the pump, and it does not ring again after an app
+  restart. The same for low insulin or a low battery, which are easy to reach.
 
 ### D2 exception: the management screens (2026-12-10)
 
@@ -599,7 +653,7 @@ Robolectric (see group 2 below); no emulator. They pass on CI with `853068e084` 
 - **`mobi` package:** `TandemMobiPumpPluginTest` (35 tests; plugin 476 of 815 lines), `TandemUiControllerTest` (18),
   `MobiOverviewViewModelTest` (40), `TandemMobiConnectionWizardViewModelTest` (34).
 - **`common.comm` package:** 1,375 of 1,557 lines (88 %). New test classes: `TandemPumpCommunicationManagerTest`,
-  `TandemNotificationsProcessorTest`, `qe/QualifyingEventHandlerTest`, `maint/TandemPairingManagerTest`,
+  `alerts/TandemPumpAlarmTest`, `alerts/TandemAlertsTest`, `qe/QualifyingEventHandlerTest`, `maint/TandemPairingManagerTest`,
   `maint/TandemPumpRemovalTest`, `history/HistoryPostProcessorTest`, `history/HistoryRetrieverMoreTest`,
   `ui/TandemUICommunicationTest`, `ui/CoreCartridgeActionsModelUnitTest` (the main file already has a class named
   `CoreCartridgeActionsModelTest`), and 3 tests more in `HistoryRetrieverTest`.
@@ -616,6 +670,10 @@ Robolectric (see group 2 below); no emulator. They pass on CI with `853068e084` 
     purpose (user, 2026-12-21). The `*_Impl` classes and the auto-migrations (644 lines) run only with a real Room
     database (Robolectric or an instrumented test); not done. The CI coverage report does not leave `*_Impl` out
     (`buildSrc/.../jacoco-aggregation.gradle.kts`), so they count on Codecov.
+  - **Room 3 (2027-01-01):** the database moved to Room 3 with dev41. The DAO functions are `suspend`, and RxJava is no
+    longer used here. The mock tests stay. `TandemPumpDatabaseFileTest` (7) is new and opens real files: files of
+    versions 1, 4 and 5 keep their records, and each DAO query runs. It is needed because a failed migration makes the
+    file empty (`fallbackToDestructiveMigration`) and the user sees no error.
 - **Not covered, on purpose:** the connect timeouts of `TandemPumpCommunicationManager` (30 s, 60 s, 180 s) and the
   watchdog of `HistoryRetriever`; they read the clock and sleep directly, so a test would wait that long. The
   pumpX2 link (`PumpX2TandemLink`, see T2).
@@ -754,7 +812,7 @@ tests 80.9 %):
    exception), `di` 0 of 12. Need an Android runtime or the radio; the scenarios run the service on CircleCI. No unit
    tests planned.
 4. **Room generated code (644 lines, checked 2026-12-21).** The DAO `*_Impl` classes (536), `TandemPumpDatabase_Impl`
-   (102) and the two auto-migrations (6). Need a real Room database; not done (the user chose mocks only). Counted on
+   (102) and the two auto-migrations (6). `TandemPumpDatabaseFileTest` runs them since 2027-01-01 (not measured). Counted on
    Codecov (`*_Impl` is not excluded).
 
 Small gaps (about 120 lines): done 2026-12-18 with group 1. Left: about 20 lines in classes with only a constructor
@@ -995,7 +1053,7 @@ Possible fixes (not done):
   `tandem_bolus_not_stopped` ("The bolus could not be stopped: 2.00 U of 2.00 U given") and returns
   `success(false).enacted(true)` with the full amount, so AAPS counts all of it. Not changed: a cancel that fails and
   a bolus the pump then stops itself (an occlusion) still counts as a stop by the user. The amount is right and the
-  pump's own alarm reaches the user (`TandemNotificationsProcessor`); with a lost answer the two cannot be told apart.
+  pump's own alarm reaches the user (`TandemPumpAlarm`); with a lost answer the two cannot be told apart.
   Scenario `aStopThatIsLostIsReported` (Tandem only).
 
 - `DebugCommands` (fixed 2026-12-15, not yet tested on a phone): the screen sends any pumpX2 request straight to the
@@ -1027,7 +1085,7 @@ What was built:
   capture of 2026-12-09 and from the pumpX2 tests. Every guess is marked `UNVERIFIED` in the code.
 - In the driver: the link seam `TandemLink` (`PumpX2TandemLink` for the real pump, `EmulatorTandemLink` for the
   emulator), picked in `TandemLinkBindings` by the `emulate_tandem` option. `TandemAccessors` for the tests.
-- `app/src/androidTestPumps/tandem`: `TandemPumpUnderTest` and `TandemScenarioTest`.
+- `src/appTest/kotlin` of this module: `TandemPumpUnderTest`, `TandemScenarioTest` and `TandemUiTest`. The app build finds them.
 - The pairing is **not** tested. A Tandem pairs through pumpX2 itself (`TandemPairingManager`), not through the
   link. `TandemPumpUnderTest.pair` stores what a finished pairing stores and sends `EventPumpConnectionParametersChanged`.
 - The Tandem driver keeps its pumpX2 link open by design: `TandemPumpUnderTest.keepsLinkOpen = true`, so

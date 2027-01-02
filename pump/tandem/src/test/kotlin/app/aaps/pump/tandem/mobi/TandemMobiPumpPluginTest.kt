@@ -1,11 +1,8 @@
 package app.aaps.pump.tandem.mobi
 
 import app.aaps.core.data.model.BS
-import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.data.pump.defs.TimeChangeType
 import app.aaps.core.interfaces.constraints.Constraint
-import app.aaps.core.interfaces.notifications.AlarmSound
-import app.aaps.core.interfaces.notifications.NotificationId
 import app.aaps.core.interfaces.pump.BlePreCheck
 import app.aaps.core.interfaces.pump.BolusProgressData
 import app.aaps.core.interfaces.pump.DetailedBolusInfo
@@ -13,18 +10,19 @@ import app.aaps.core.interfaces.pump.PumpProfile
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.queue.CommandQueue
 import app.aaps.core.objects.constraints.ConstraintObject
-import app.aaps.pump.common.data.PumpTimeDifferenceDto
-import app.aaps.pump.common.defs.BolusData
+import app.aaps.pump.tandem.common.data.PumpTimeDifferenceDto
+import app.aaps.pump.tandem.common.defs.BolusData
 import app.aaps.pump.common.defs.PumpDriverState
-import app.aaps.pump.common.defs.PumpRunningState
+import app.aaps.pump.tandem.common.defs.PumpRunningState
 import app.aaps.pump.common.defs.TempBasalPair
-import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
+import app.aaps.pump.tandem.common.driver.connector.commands.response.DataCommandResponse
 import app.aaps.pump.common.driver.refresh.PumpDataRefreshType
 import app.aaps.pump.common.sync.PumpSyncStorage
-import app.aaps.pump.common.utils.PumpUtil
-import app.aaps.pump.common.utils.now
-import app.aaps.pump.common.utils.plusSeconds
-import app.aaps.pump.tandem.common.comm.TandemNotificationsProcessor
+import app.aaps.pump.tandem.common.util.PumpUtil
+import app.aaps.pump.tandem.common.util.now
+import app.aaps.pump.tandem.common.util.plusSeconds
+import app.aaps.pump.tandem.TandemMobiPumpModel
+import app.aaps.pump.tandem.common.alerts.TandemAlerts
 import app.aaps.pump.tandem.common.comm.history.HistoryRetriever
 import app.aaps.pump.tandem.common.comm.qe.QualifyingEventHandler
 import app.aaps.pump.tandem.common.data.defs.TandemPumpApiVersion
@@ -79,7 +77,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
     @Mock lateinit var historyRetriever: HistoryRetriever
     @Mock lateinit var tandemUiController: TandemUiController
     @Mock lateinit var blePreCheck: BlePreCheck
-    @Mock lateinit var tandemNotificationsProcessor: TandemNotificationsProcessor
+    @Mock lateinit var tandemAlerts: TandemAlerts
 
     private lateinit var connection: TandemPumpConnectionManager
     private lateinit var pumpStatus: TandemPumpStatus
@@ -99,13 +97,18 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
         whenever(preferences.getIfExists(TandemIntPreferenceKey.MaxBolus)).thenReturn(null)
         whenever(preferences.getIfExists(TandemLongNonPreferenceKey.FirstPumpUse)).thenReturn(null)
         whenever(preferences.getIfExists(TandemLongNonPreferenceKey.LastTbrId)).thenReturn(null)
+        // A pump is paired.
+        whenever(preferences.getIfExists(TandemIntPreferenceKey.PumpPairStatus)).thenReturn(100)
+        whenever(preferences.get(TandemIntPreferenceKey.PumpPairStatus)).thenReturn(100)
+        whenever(preferences.getIfExists(TandemStringPreferenceKey.PumpAddress)).thenReturn(ADDRESS)
+        whenever(preferences.get(TandemStringPreferenceKey.PumpAddress)).thenReturn(ADDRESS)
         whenever(rh.gs(any<Int>())).thenReturn("text")
         whenever(rh.gs(any<Int>(), anyVararg<Any>())).thenReturn("text")
 
         pumpStatus = TandemPumpStatus(rxBus, preferences, aapsLogger)
         pumpStatus.serialNumber = SERIAL
         pumpStatus.reservoirRemainingUnits = 100.0
-        tandemPumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, notificationManager, pumpSync, preferences, pumpStatus)
+        tandemPumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, pumpSync, preferences, pumpStatus)
         PumpUtil.driverStatusInternal = PumpDriverState.Sleeping
         tandemPumpUtil.preventReconnect = false
 
@@ -113,7 +116,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
             aapsLogger, rxBus, context, preferences, rh, activePlugin, commandQueue, tandemPumpUtil, pumpStatus,
             qualifyingEventHandler, dateUtil, pumpSync, pumpSyncStorage, connection, TandemMobiPumpDriverConfiguration(),
             decimalFormatter, dbDataHandler, historyRetriever, tandemUiController, rh, blePreCheck,
-            tandemNotificationsProcessor, pumpEnactResultProvider, BolusProgressData(ch, CoroutineScope(Dispatchers.Unconfined)),
+            tandemAlerts, pumpEnactResultProvider, BolusProgressData(ch, CoroutineScope(Dispatchers.Unconfined)),
             notificationManager
         )
     }
@@ -133,6 +136,49 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
     private fun tbrPumpId(rawId: Long) = TandemPumpUtil.TBR_PREFIX + rawId
     private fun bolusPumpId(rawId: Long) = TandemPumpUtil.BOLUS_PREFIX + rawId
 
+    private fun storePairing(status: Int, address: String) {
+        whenever(preferences.getIfExists(TandemIntPreferenceKey.PumpPairStatus)).thenReturn(status)
+        whenever(preferences.get(TandemIntPreferenceKey.PumpPairStatus)).thenReturn(status)
+        whenever(preferences.getIfExists(TandemStringPreferenceKey.PumpAddress)).thenReturn(address)
+        whenever(preferences.get(TandemStringPreferenceKey.PumpAddress)).thenReturn(address)
+    }
+
+    // ----- paired or not -----
+
+    @Test
+    fun `the driver is configured only with an address and a finished pairing`() {
+        assertThat(plugin.isConfigured()).isTrue()
+
+        // The pairing stores the address at 80 and ends at 100.
+        storePairing(status = 80, address = ADDRESS)
+        assertThat(plugin.isConfigured()).isFalse()
+
+        storePairing(status = 100, address = "")
+        assertThat(plugin.isConfigured()).isFalse()
+
+        // As the removal of the pump leaves it.
+        storePairing(status = -1, address = "")
+        assertThat(plugin.isConfigured()).isFalse()
+    }
+
+    @Test
+    fun `the driver is not configured when nothing was ever stored`() {
+        whenever(preferences.getIfExists(TandemIntPreferenceKey.PumpPairStatus)).thenReturn(null)
+        whenever(preferences.getIfExists(TandemStringPreferenceKey.PumpAddress)).thenReturn(null)
+
+        assertThat(plugin.isConfigured()).isFalse()
+    }
+
+    @Test
+    fun `a driver with no paired pump is not initialized`() {
+        firstStatusRead()
+        assertThat(plugin.isInitialized()).isTrue()
+
+        storePairing(status = -1, address = "")
+
+        assertThat(plugin.isInitialized()).isFalse()
+    }
+
     // ----- simple state -----
 
     @Test
@@ -145,7 +191,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
         assertThat(plugin.pumpStatusData).isSameInstanceAs(pumpStatus)
         assertThat(plugin.serviceClass).isNotNull()
         assertThat(plugin.version).isNotEmpty()
-        assertThat(plugin.model()).isEqualTo(PumpType.TANDEM_MOBI_BT)
+        assertThat(plugin.model()).isEqualTo(TandemMobiPumpModel)
         assertThat(plugin.getPreferenceScreenContent().items).isNotEmpty()
     }
 
@@ -379,7 +425,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
 
         plugin.getPumpStatus("test")
 
-        verify(pumpSync).syncStopTemporaryBasalWithPumpId(any(), eq(tbrPumpId(5)), eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString()), any())
+        verify(pumpSync).syncStopTemporaryBasalWithPumpId(any(), eq(tbrPumpId(5)), eq(TandemMobiPumpModel), eq(SERIAL.toString()), any())
         verify(preferences).remove(TandemLongNonPreferenceKey.LastTbrId)
     }
 
@@ -419,6 +465,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
         firstStatusRead()
 
         verify(connection).setTime()
+        verify(tandemAlerts).timeUpdated()
     }
 
     @Test
@@ -430,6 +477,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
         firstStatusRead()
 
         verify(connection, never()).setTime()
+        verify(tandemAlerts).timeRight()
     }
 
     @Test
@@ -455,12 +503,12 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
     // ----- profile -----
 
     @Test
-    fun `a profile counts as set while the driver is not ready`() {
+    fun `a profile counts as set while the driver is not ready`() = runBlocking<Unit> {
         assertThat(plugin.isThisProfileSet(mock(PumpProfile::class.java))).isTrue()
     }
 
     @Test
-    fun `a profile is not set when the pump basal is not known`() {
+    fun `a profile is not set when the pump basal is not known`() = runBlocking<Unit> {
         firstStatusRead()
         pumpStatus.basalsByHour = null
         assertThat(plugin.isThisProfileSet(mock(PumpProfile::class.java))).isFalse()
@@ -515,7 +563,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
         verify(preferences).put(key = TandemLongNonPreferenceKey.LastTbrId, value = 12L)
         verify(pumpSync).syncTemporaryBasalWithPumpId(
             any(), any(), eq(30 * 60_000L), eq(false), eq(PumpSync.TemporaryBasalType.NORMAL), eq(tbrPumpId(12)),
-            eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString())
+            eq(TandemMobiPumpModel), eq(SERIAL.toString())
         )
         verify(preferences).inc(TandemLongNonPreferenceKey.TbrsSet)
     }
@@ -529,7 +577,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
         val result = plugin.setTempBasalPercent(150, 30, false, PumpSync.TemporaryBasalType.NORMAL)
 
         assertThat(result.success).isTrue()
-        verify(pumpSync).syncStopTemporaryBasalWithPumpId(any(), eq(tbrPumpId(3)), eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString()), any())
+        verify(pumpSync).syncStopTemporaryBasalWithPumpId(any(), eq(tbrPumpId(3)), eq(TandemMobiPumpModel), eq(SERIAL.toString()), any())
         verify(pumpSync).syncTemporaryBasalWithPumpId(any(), any(), any(), any(), any(), eq(tbrPumpId(4)), any(), any())
     }
 
@@ -656,7 +704,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
         assertThat(result.enacted).isTrue()
         assertThat(result.isTempCancel).isTrue()
         assertThat(pumpStatus.currentTempBasalInternal).isNull()
-        verify(pumpSync).syncStopTemporaryBasalWithPumpId(any(), eq(tbrPumpId(6)), eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString()), any())
+        verify(pumpSync).syncStopTemporaryBasalWithPumpId(any(), eq(tbrPumpId(6)), eq(TandemMobiPumpModel), eq(SERIAL.toString()), any())
         verify(preferences).remove(TandemLongNonPreferenceKey.LastTbrId)
     }
 
@@ -729,7 +777,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
         assertThat(result.success).isTrue()
         assertThat(result.bolusDelivered).isEqualTo(1.0)
         assertThat(pumpStatus.reservoirRemainingUnits).isEqualTo(99.0)
-        verify(pumpSync).syncBolusWithPumpId(any(), any(), eq(BS.Type.NORMAL), eq(bolusPumpId(21)), eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString()))
+        verify(pumpSync).syncBolusWithPumpId(any(), any(), eq(BS.Type.NORMAL), eq(bolusPumpId(21)), eq(TandemMobiPumpModel), eq(SERIAL.toString()))
         verify(preferences).inc(TandemLongNonPreferenceKey.StandardBoluses)
     }
 
@@ -779,7 +827,7 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
 
         assertThat(result.success).isFalse()
         assertThat(result.enacted).isTrue()
-        verify(notificationManager).post(eq(NotificationId.TANDEM_BOLUS_DELIVERY_FAILED), any<String>(), any(), any(), eq(AlarmSound.BOLUS_ERROR), any(), anyOrNull())
+        verify(tandemAlerts).bolusNotStopped(given = 1.0, requested = 1.0)
     }
 
     @Test
@@ -791,5 +839,6 @@ class TandemMobiPumpPluginTest : TestBaseWithProfile() {
     companion object {
 
         private const val SERIAL = 1234567L
+        private const val ADDRESS = "00:11:22:33:44:55"
     }
 }

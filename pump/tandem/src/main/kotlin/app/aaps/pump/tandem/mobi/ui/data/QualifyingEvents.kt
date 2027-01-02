@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.pump.common.test.PreviewAAPSLogger
+import app.aaps.pump.tandem.common.test.PreviewAAPSLogger
 import app.aaps.pump.tandem.common.data.defs.RefreshData
 import app.aaps.pump.tandem.common.database.data.defs.DatabaseQueryParameters
 import app.aaps.pump.tandem.common.database.data.defs.DatabaseTarget
@@ -103,8 +103,9 @@ fun QualifyingEvents(
         )
 
         val qeLoaded = ds.dataQELoaded.observeAsState()
+        val loadedEvents = ds.dataQE.observeAsState()
         val events: List<TandemQualifyingEventDto> =
-            if (qeLoaded.value == true) ds.dataQE.value ?: emptyList() else emptyList()
+            if (qeLoaded.value == true) loadedEvents.value ?: emptyList() else emptyList()
 
 
         LazyColumn(

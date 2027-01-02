@@ -49,8 +49,8 @@ import app.aaps.core.ui.compose.stringResource
 import app.aaps.pump.common.defs.PumpHistoryEntryGroup
 import app.aaps.pump.common.defs.PumpTypeGroupConfig
 import app.aaps.pump.common.driver.history.PumpHistoryPeriod
-import app.aaps.pump.common.test.PreviewAAPSLogger
-import app.aaps.pump.common.test.PreviewResourceHelper
+import app.aaps.pump.tandem.common.test.PreviewAAPSLogger
+import app.aaps.pump.tandem.common.test.PreviewResourceHelper
 import app.aaps.pump.tandem.R
 import app.aaps.pump.tandem.common.data.defs.RefreshData
 import app.aaps.pump.tandem.common.database.data.defs.DatabaseQueryParameters
@@ -132,8 +132,9 @@ fun History(
         )
 
         val historyLoaded = ds.dataHistoryLoaded.observeAsState()
+        val history = ds.dataHistory.observeAsState()
         val historyEntries: List<TandemHistoryRecordDto> =
-            if (historyLoaded.value == true) ds.dataHistory.value ?: emptyList() else emptyList()
+            if (historyLoaded.value == true) history.value ?: emptyList() else emptyList()
 
         var expanded1 by remember { mutableStateOf(false) }
         var expanded2 by remember { mutableStateOf(false) }

@@ -3,15 +3,14 @@ package app.aaps.pump.tandem.common.comm.history
 import android.content.Context
 import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.data.model.TE
-import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.interfaces.db.PersistenceLayer
-import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.pump.PumpSync.TemporaryBasalType.PUMP_SUSPEND
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.pump.tandem.TandemMobiPumpModel
 import app.aaps.pump.tandem.common.database.data.DbDataHandler
 import app.aaps.pump.tandem.common.database.data.entity.TandemHistoryRecordEntity
 import app.aaps.pump.tandem.common.database.data.entity.TandemSiteChangeEntity
@@ -69,7 +68,6 @@ class HistoryPostProcessorTest {
     @Mock lateinit var dbDataHandler: DbDataHandler
     @Mock lateinit var context: Context
     @Mock lateinit var rh: ResourceHelper
-    @Mock lateinit var notificationManager: NotificationManager
 
     private val aapsLogger = AAPSLoggerTest()
     private lateinit var pumpStatus: TandemPumpStatus
@@ -88,7 +86,7 @@ class HistoryPostProcessorTest {
         pumpStatus = TandemPumpStatus(rxBus, preferences, aapsLogger)
         pumpStatus.serialNumber = SERIAL
 
-        tandemPumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, notificationManager, pumpSync, preferences, pumpStatus)
+        tandemPumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, pumpSync, preferences, pumpStatus)
 
         sut = HistoryPostProcessor(pumpStatus, aapsLogger, pumpSync, persistenceLayer, dbDataHandler, tandemPumpUtil)
         sut.setupHistoryPostProcessor(debugHistory = true)
@@ -130,7 +128,7 @@ class HistoryPostProcessorTest {
 
         verify(pumpSync).syncBolusWithPumpId(
             eq(timeOf(START_TIME)), argThat { cU == 2.5 }, isNull(), eq(bolusDbId(12)),
-            eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString())
+            eq(TandemMobiPumpModel), eq(SERIAL.toString())
         )
         Unit
     }
@@ -174,7 +172,7 @@ class HistoryPostProcessorTest {
 
         verify(pumpSync).syncTemporaryBasalWithPumpId(
             eq(timeOf(START_TIME)), argThat { cU == 150.0 }, eq(30 * 60_000L), eq(false), isNull(), eq(tbrDbId(7)),
-            eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString())
+            eq(TandemMobiPumpModel), eq(SERIAL.toString())
         )
         Unit
     }
@@ -340,7 +338,7 @@ class HistoryPostProcessorTest {
         process(CartridgeFilledHistoryLog(START_TIME, 55, 200, 201.5f))
 
         verify(pumpSync).insertTherapyEventIfNewWithTimestamp(
-            eq(timeOf(START_TIME)), eq(TE.Type.INSULIN_CHANGE), isNull(), eq(55L), eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString())
+            eq(timeOf(START_TIME)), eq(TE.Type.INSULIN_CHANGE), isNull(), eq(55L), eq(TandemMobiPumpModel), eq(SERIAL.toString())
         )
         Unit
     }
@@ -352,7 +350,7 @@ class HistoryPostProcessorTest {
         process(CannulaFilledHistoryLog(START_TIME, 56, 0.3f, 0))
 
         verify(pumpSync).insertTherapyEventIfNewWithTimestamp(
-            eq(timeOf(START_TIME)), eq(TE.Type.CANNULA_CHANGE), isNull(), eq(56L), eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString())
+            eq(timeOf(START_TIME)), eq(TE.Type.CANNULA_CHANGE), isNull(), eq(56L), eq(TandemMobiPumpModel), eq(SERIAL.toString())
         )
         verify(persistenceLayer, never()).insertOrUpdateTherapyEvent(any())
         verify(dbDataHandler, never()).updateSiteChangeWithStoredTrue(any())
@@ -430,7 +428,7 @@ class HistoryPostProcessorTest {
 
         verify(pumpSync).syncTemporaryBasalWithPumpId(
             eq(timeOf(START_TIME)), argThat { cU == 0.0 }, eq(600_000L), eq(true), eq(PUMP_SUSPEND), eq(suspendDbId(30)),
-            eq(PumpType.TANDEM_MOBI_BT), eq(SERIAL.toString())
+            eq(TandemMobiPumpModel), eq(SERIAL.toString())
         )
         verify(dbDataHandler, never()).getPreviousSuspendResumeRecord(any())
         Unit

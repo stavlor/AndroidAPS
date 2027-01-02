@@ -5,11 +5,11 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.keys.interfaces.Preferences
-import app.aaps.pump.common.data.PumpTimeDifferenceDto
+import app.aaps.pump.tandem.common.data.PumpTimeDifferenceDto
 import app.aaps.pump.common.defs.PumpDriverState
-import app.aaps.pump.common.defs.PumpErrorType
-import app.aaps.pump.common.utils.fromEpochMilliseconds
-import app.aaps.pump.common.utils.now
+import app.aaps.pump.tandem.common.defs.PumpErrorType
+import app.aaps.pump.tandem.common.util.fromEpochMilliseconds
+import app.aaps.pump.tandem.common.util.now
 import app.aaps.pump.tandem.R
 import app.aaps.pump.tandem.common.comm.data.CommunicationListener
 import app.aaps.pump.tandem.common.comm.link.TandemLink
@@ -17,7 +17,6 @@ import app.aaps.pump.tandem.common.comm.link.TandemLinkFactory
 import app.aaps.pump.tandem.common.comm.link.TandemLinkListener
 import app.aaps.pump.tandem.common.comm.ui.TandemUiStateWriter
 import app.aaps.pump.tandem.common.data.defs.RefreshData
-import app.aaps.pump.tandem.common.data.defs.TandemNotificationType
 import app.aaps.pump.tandem.common.data.defs.TandemPumpApiVersion
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
 import app.aaps.pump.tandem.common.driver.tandemDataStore
@@ -122,8 +121,13 @@ class TandemPumpCommunicationManager(
 
             Thread.sleep(500)
 
-            if (connected || errorConnecting) {
-                aapsLogger.info(TAG, "connected: $connected error: $errorConnecting")
+            if (connected) {
+                // The handshake has ended the connection mode, and the queue may run a command since then. A history read
+                // has a mode of its own. To set the mode here would send its answer to the wrong place.
+                aapsLogger.info(TAG, "connected: true, mode: $operationMode")
+                break
+            } else if (errorConnecting) {
+                aapsLogger.info(TAG, "connected: false error: true")
                 operationMode = OperationMode.StandardOperation
             } else if (handshakingStartTime > 0 &&
                        pumpUtil.driverStatus == PumpDriverState.Handshaking &&
@@ -456,9 +460,9 @@ class TandemPumpCommunicationManager(
         // we store all qualifying events
         rxBus.send(EventHandleQualifyingEvent(events = events, dateTime = System.currentTimeMillis()))
 
-        // if we receive ALARM we handle it immediately, so that it can be displayed in AAPS. QE are still somewhat unreliable, so if
-        // this is not picked up by QE it will be determined on 5 minute status read (fallback)
-        if (events.contains(QualifyingEvent.ALARM)) {
+        // if we receive ALARM or MALFUNCTION we handle it immediately, so that it can be displayed in AAPS. QE are still somewhat
+        // unreliable, so if this is not picked up by QE it will be determined on 5 minute status read (fallback)
+        if (events.contains(QualifyingEvent.ALARM) || events.contains(QualifyingEvent.MALFUNCTION)) {
             rxBus.send(EventRefreshPumpData(refreshEvents = listOf(RefreshData.PUMP_ALARMS)))
         }
     }
@@ -532,10 +536,9 @@ class TandemPumpCommunicationManager(
 
 
     fun sendInvalidPairingCodeError() {
-        preferences.put(TandemIntPreferenceKey.PumpPairStatus, -2)
+        // The plugin follows this status and tells the user.
+        preferences.put(TandemIntPreferenceKey.PumpPairStatus, TandemPumpUtil.PAIR_STATUS_CODE_NOT_VALID)
         pumpUtil.errorType = PumpErrorType.PumpPairInvalidPairCode
-
-        pumpUtil.sendNotification(TandemNotificationType.InvalidPairingCodeReconfigure)
 
         this.errorConnecting = true
     }

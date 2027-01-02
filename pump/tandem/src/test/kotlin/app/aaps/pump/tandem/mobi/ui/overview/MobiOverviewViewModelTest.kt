@@ -16,9 +16,9 @@ import app.aaps.core.ui.compose.StatusLevel
 import app.aaps.core.ui.compose.pump.PumpInfoGroup
 import app.aaps.core.ui.compose.pump.PumpInfoRow
 import app.aaps.core.ui.compose.pump.PumpOverviewUiState
-import app.aaps.pump.common.defs.BasalProfileStatus
-import app.aaps.pump.common.defs.BolusData
-import app.aaps.pump.common.defs.PumpRunningState
+import app.aaps.pump.tandem.common.defs.BasalProfileStatus
+import app.aaps.pump.tandem.common.defs.BolusData
+import app.aaps.pump.tandem.common.defs.PumpRunningState
 import app.aaps.pump.common.defs.TempBasalPair
 import app.aaps.pump.tandem.R
 import app.aaps.pump.tandem.common.data.SemaphoreInfoDto
@@ -57,7 +57,6 @@ import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 import app.aaps.core.interfaces.R as Rci
 import app.aaps.core.ui.R as Rco
-import app.aaps.pump.common.R as Rc
 
 /**
  * Tests for [MobiOverviewViewModel].
@@ -241,7 +240,7 @@ class MobiOverviewViewModelTest {
         assertThat(row(state, Rco.string.battery_label)).isNull()
 
         assertThat(state.primaryActions.map { it.label })
-            .containsExactly(text(Rco.string.refresh), text(R.string.pump_data), text(R.string.pump_actions)).inOrder()
+            .containsExactly(text(Rco.string.refresh), text(R.string.pump_data), text(R.string.tandem_actions)).inOrder()
         assertThat(state.primaryActions.none { it.enabled }).isTrue()
         // Shared connection is on, so there is no Pair Pump button.
         assertThat(state.managementActions).isEmpty()
@@ -336,9 +335,9 @@ class MobiOverviewViewModelTest {
         assertThat(row(state, Rco.string.battery_label)?.level).isEqualTo(StatusLevel.NORMAL)
         assertThat(value(state, Rco.string.reservoir_label)).isEqualTo("150.0 U")
         assertThat(row(state, Rco.string.reservoir_label)?.level).isEqualTo(StatusLevel.NORMAL)
-        assertThat(value(state, Rco.string.last_connection_label)).isEqualTo(text(Rc.string.time_now))
+        assertThat(value(state, Rco.string.last_connection_label)).isEqualTo(text(R.string.time_now))
         assertThat(value(state, Rco.string.last_bolus_label)).isEqualTo("-")
-        assertThat(row(state, Rc.string.active_bolus_label)).isNull()
+        assertThat(row(state, R.string.tandem_active_bolus)).isNull()
         assertThat(value(state, Rco.string.base_basal_rate_label)).isEqualTo("1.2 U/h")
         assertThat(value(state, Rco.string.tempbasal_label)).isEqualTo("-")
         assertThat(row(state, R.string.pump_driver_errors)).isNull()
@@ -402,7 +401,7 @@ class MobiOverviewViewModelTest {
         val state = createViewModel().uiState.value
 
         assertThat(value(state, Rco.string.last_bolus_label)).isEqualTo("2.5 U at 1000")
-        assertThat(value(state, Rc.string.active_bolus_label)).isEqualTo("1.5/4.0 U at 2000")
+        assertThat(value(state, R.string.tandem_active_bolus)).isEqualTo("1.5/4.0 U at 2000")
         assertThat(value(state, Rco.string.tempbasal_label)).isEqualTo("TBR 150.0 from 3000 for 30 min abs=false")
     }
 
@@ -477,7 +476,7 @@ class MobiOverviewViewModelTest {
         setRunningPump()
         val row = row(createViewModel().uiState.value, Rco.string.last_connection_label)!!
 
-        assertThat(row.value).isEqualTo(text(Rc.string.time_now))
+        assertThat(row.value).isEqualTo(text(R.string.time_now))
         assertThat(row.level).isEqualTo(StatusLevel.NORMAL)
     }
 
@@ -564,7 +563,7 @@ class MobiOverviewViewModelTest {
         vm.uiState.value.primaryActions[0].onClick()
 
         verify(tandemPlugin, timeout(5_000)).resetStatusState()
-        verifyBlocking(commandQueue, timeout(5_000)) { readStatus(text(Rc.string.requested_by_user)) }
+        verifyBlocking(commandQueue, timeout(5_000)) { readStatus(text(R.string.requested_by_user)) }
     }
 
     @Test
@@ -584,7 +583,7 @@ class MobiOverviewViewModelTest {
         runBlocking { vm.onRefreshClick() }
 
         verify(tandemPlugin).resetStatusState()
-        verifyBlocking(commandQueue) { readStatus(text(Rc.string.requested_by_user)) }
+        verifyBlocking(commandQueue) { readStatus(text(R.string.requested_by_user)) }
     }
 
     @Test

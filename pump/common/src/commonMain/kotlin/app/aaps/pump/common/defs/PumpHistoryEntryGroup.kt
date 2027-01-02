@@ -1,6 +1,5 @@
 package app.aaps.pump.common.defs
 
-import androidx.compose.ui.input.key.Key.Companion.R
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.pump.common.PumpCommonStrings
 import kotlin.jvm.JvmStatic
@@ -24,7 +23,7 @@ enum class PumpHistoryEntryGroup(val text: TextRef, val pumpTypeGroupConfig: Pum
     Basal(PumpCommonStrings.history_group_basal),
     Prime(PumpCommonStrings.history_group_prime),
     Configuration(PumpCommonStrings.history_group_configuration),
-    IntegratedLoop(PumpCommonStrings.history_group_integrated_loop),
+    IntegratedLoop(PumpCommonStrings.history_group_integrated_loop, PumpTypeGroupConfig.tMobi),
     Alarm(PumpCommonStrings.history_group_alarm),
     Glucose(PumpCommonStrings.history_group_glucose),
     Notification(PumpCommonStrings.history_group_notification),
@@ -37,11 +36,6 @@ enum class PumpHistoryEntryGroup(val text: TextRef, val pumpTypeGroupConfig: Pum
     EventsNoStat(PumpCommonStrings.history_group_events_no_stat, PumpTypeGroupConfig.YpsoPump)
 
     ;
-
-    fun getDisplayValue(): String {
-        return text.toString()
-    }
-
 
     companion object {
 

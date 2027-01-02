@@ -2,7 +2,8 @@ package app.aaps.pump.tandem.common.comm.maint
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.os.Handler
+import app.aaps.core.interfaces.logging.AAPSLogger
+import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
@@ -27,12 +28,20 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.PumpVersionRespon
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import com.jwoglom.pumpx2.pump.messages.response.qualifyingEvent.QualifyingEvent
 import com.welie.blessed.BluetoothPeripheral
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
-import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
@@ -41,6 +50,8 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.eq
+import org.mockito.kotlin.inOrder
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
@@ -53,6 +64,7 @@ import org.mockito.quality.Strictness
  */
 @ExtendWith(MockitoExtension::class)
 @MockitoSettings(strictness = Strictness.LENIENT)
+@OptIn(ExperimentalCoroutinesApi::class)
 class TandemPairingManagerTest {
 
     @Mock lateinit var context: Context
@@ -71,19 +83,30 @@ class TandemPairingManagerTest {
     private lateinit var pumpX2L: PumpX2L
     private lateinit var manager: TandemPairingManager
 
+    /** The main thread: a task that is posted to it waits until the test runs it. */
+    private val mainThread = StandardTestDispatcher()
+    private val appScope = CoroutineScope(mainThread)
+
     @BeforeEach
     fun setUp() {
+        Dispatchers.setMain(mainThread)
         whenever(context.getSharedPreferences(any(), any())).thenReturn(sharedPreferences)
         whenever(sharedPreferences.edit()).thenReturn(editor)
         whenever(editor.putString(any(), anyOrNull())).thenReturn(editor)
         whenever(peripheral.address).thenReturn(ADDRESS)
         whenever(peripheral.name).thenReturn(PUMP_NAME)
         whenever(tandemPumpUtil.gson).thenReturn(Gson())
+        whenever(tandemPumpUtil.getStringPreferenceOrDefault(any(), anyOrNull())).thenReturn("")
         whenever(preferences.get(TandemStringPreferenceKey.PumpName)).thenReturn(PUMP_NAME)
 
         pumpStatus = TandemPumpStatus(rxBus, preferences, aapsLogger)
         pumpX2L = PumpX2L(aapsLogger)
-        manager = TandemPairingManager(context, aapsLogger, preferences, tandemPumpUtil, ADDRESS, rh, rxBus, pumpStatus, pumpSync, pumpX2L)
+        manager = TandemPairingManager(context, aapsLogger, preferences, tandemPumpUtil, ADDRESS, rh, rxBus, pumpStatus, pumpSync, pumpX2L, appScope)
+    }
+
+    @AfterEach
+    fun tearDown() {
+        Dispatchers.resetMain()
     }
 
     private fun sentEvents(): List<Event> {
@@ -93,16 +116,6 @@ class TandemPairingManagerTest {
     }
 
     private fun pumpVersion() = PumpVersionResponse(1L, 2L, 3L, 4L, SERIAL, 6L, "rev", 7L, "pcba", 8L)
-
-    /** Runs [block] with a main thread [Handler] that runs each posted task at once. */
-    private fun withMainThreadRunning(block: () -> Unit) {
-        mockConstruction(Handler::class.java) { handler, _ ->
-            whenever(handler.post(any())).thenAnswer { invocation ->
-                (invocation.arguments[0] as Runnable).run()
-                true
-            }
-        }.use { block() }
-    }
 
     // ----- start and stop -----
 
@@ -212,25 +225,29 @@ class TandemPairingManagerTest {
     }
 
     @Test
-    fun `the pump version answer finishes the pairing`() {
+    fun `the pump version answer finishes the pairing`() = runTest(mainThread) {
         manager.bluetoothHandler = bluetoothHandler
         pumpStatus.tandemPumpFirmware = TandemPumpApiVersion.VERSION_3_5_MOBI
 
-        withMainThreadRunning { manager.onReceiveMessage(peripheral, pumpVersion()) }
+        manager.onReceiveMessage(peripheral, pumpVersion())
+        runCurrent()
 
         verify(preferences).put(TandemStringPreferenceKey.PumpSerial, SERIAL.toString())
         verify(preferences).put(eq(TandemStringPreferenceKey.PumpVersionResponse), any<String>())
         assertThat(pumpStatus.serialNumber).isEqualTo(SERIAL)
         verify(tandemPumpUtil).forceResetBluetoothHandler(bluetoothHandler)
-        verify(preferences).put(TandemIntPreferenceKey.PumpPairStatus, 100)
-        verify(pumpSync).connectNewPump()
+        // The plugin connects at the status 100, so AAPS must have forgotten the old pump by then.
+        inOrder(pumpSync, preferences) {
+            verify(pumpSync).connectNewPump()
+            verify(preferences).put(TandemIntPreferenceKey.PumpPairStatus, 100)
+        }
         assertThat(sentEvents()).containsExactly(
             EventTandemPairingStatus.PairingSuccess(SERIAL.toString(), PUMP_NAME, TandemPumpApiVersion.VERSION_3_5_MOBI)
         )
     }
 
     @Test
-    fun `the pump version answer does not finish the pairing before the main thread runs`() {
+    fun `the pump version answer does not finish the pairing before the main thread runs`() = runTest(mainThread) {
         manager.onReceiveMessage(peripheral, pumpVersion())
 
         assertThat(pumpStatus.serialNumber).isEqualTo(SERIAL)
@@ -285,6 +302,21 @@ class TandemPairingManagerTest {
         verify(tandemPumpUtil).getIntPreferenceOrDefault(TandemIntPreferenceKey.PumpPairStatus, null)
         verify(tandemPumpUtil).getStringPreferenceOrDefault(TandemStringPreferenceKey.PumpSerial, "-")
         assertThat(manager.getStringPreference(TandemStringPreferenceKey.PumpName, "-")).isEqualTo("value")
+    }
+
+    @Test
+    fun `the pairing status summary in the log does not hold the pairing code`() {
+        val logger = mock<AAPSLogger>()
+        manager = TandemPairingManager(context, logger, preferences, tandemPumpUtil, ADDRESS, rh, rxBus, pumpStatus, pumpSync, pumpX2L, appScope)
+        whenever(tandemPumpUtil.getStringPreferenceOrDefault(any(), anyOrNull())).thenReturn("value")
+        whenever(tandemPumpUtil.getStringPreferenceOrDefault(eq(TandemStringPreferenceKey.PumpPairCode), anyOrNull())).thenReturn(PAIR_CODE)
+
+        manager.finalPairingStatus()
+
+        val logged = argumentCaptor<String>()
+        verify(logger, atLeastOnce()).info(any<LTag>(), logged.capture())
+        assertThat(logged.allValues.joinToString()).contains("PumpPairCode stored: true")
+        assertThat(logged.allValues.joinToString()).doesNotContain(PAIR_CODE)
     }
 
     companion object {

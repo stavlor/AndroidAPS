@@ -6,7 +6,6 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
@@ -17,7 +16,7 @@ import app.aaps.core.keys.interfaces.StringPreferenceKey
 import app.aaps.pump.common.defs.PumpDriverState
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
-import app.aaps.pump.common.utils.PumpUtil
+import app.aaps.pump.tandem.common.util.PumpUtil
 import app.aaps.pump.tandem.common.data.defs.RefreshData
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
 import app.aaps.pump.tandem.common.events.EventRefreshPumpData
@@ -40,12 +39,11 @@ class TandemPumpUtil(
     rxBus: RxBus,
     context: Context,
     resourceHelper: ResourceHelper,
-    notificationManager: NotificationManager,
     pumpSync: PumpSync,
     preferences: Preferences,
     var tandemPumpStatus: TandemPumpStatus,
 
-): PumpUtil(aapsLogger, rxBus, context, resourceHelper, notificationManager, preferences) {
+): PumpUtil(aapsLogger, rxBus, context, resourceHelper, preferences) {
 
 
     fun getTimeFromPumpAsEpochMillis(pumpTime: Long): Long {
@@ -64,6 +62,12 @@ class TandemPumpUtil(
         else
             preferences.get(intPreferenceKey)
     }
+
+
+    /** A pump is paired: its address is stored, and the last step of the pairing has set the status to 100. */
+    fun isPumpPaired(): Boolean =
+        getIntPreferenceOrDefault(TandemIntPreferenceKey.PumpPairStatus, 0) == PAIR_STATUS_DONE &&
+            getStringPreferenceOrDefault(TandemStringPreferenceKey.PumpAddress, "").isNotEmpty()
 
 
     fun getStringPreferenceOrDefault(stringPreferenceKey: StringPreferenceKey, defaultValue: String? =null): String {
@@ -325,6 +329,14 @@ class TandemPumpUtil(
         @JvmStatic val MAX_BOLUS: Double = 25.0
 
         var PAIRING_CODE_TYPE = PairingCodeType.SHORT_6CHAR  // defaults to 6char for Mobi (if we would implement tslim, we could set this differently from main pumpPlugin class
+
+        const val PAIR_STATUS_DONE = 100
+
+        /** The pump refused the pairing code, or none is stored. */
+        const val PAIR_STATUS_CODE_NOT_VALID = -2
+
+        /** No pump is paired. */
+        const val PAIR_STATUS_NONE = -1
 
         const val TBR_PREFIX: Int =      100000000
         const val BOLUS_PREFIX: Int =    500000000

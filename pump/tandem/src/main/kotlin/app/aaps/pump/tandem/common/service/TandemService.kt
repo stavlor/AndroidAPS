@@ -9,7 +9,7 @@ import app.aaps.core.interfaces.logging.LTag
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.objects.workflow.MetroService
-import app.aaps.pump.common.defs.PumpErrorType
+import app.aaps.pump.tandem.common.defs.PumpErrorType
 import app.aaps.pump.tandem.R
 import app.aaps.pump.tandem.common.comm.data.PumpStateX2
 import app.aaps.pump.tandem.common.data.PumpConfigurationDto
@@ -104,7 +104,8 @@ class TandemService : MetroService() {
             sharedConnectionString = tandemPumpUtil.getStringPreferenceOrDefaultOrNull(TandemStringPreferenceKey.SharedConnectionData, null)
             //sp.getStringOrNull(TandemPumpConst.Prefs.SharedConnectionData, null)
 
-            aapsLogger.info(LTag.PUMP, "PumpConfig: Shared Connection: $sharedConnectionString")
+            // Never log the data: they hold the pairing code and the keys.
+            aapsLogger.info(LTag.PUMP, "PumpConfig: Shared Connection: data stored=${!sharedConnectionString.isNullOrEmpty()}")
 
             if (sharedConnectionString.isNullOrEmpty()) {
                 aapsLogger.warn(LTag.PUMP, "PumpConfig:prepareConfiguration: Shared Connection Use: Data empty")

@@ -3,9 +3,9 @@ package app.aaps.pump.tandem.mobi.ui
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.keys.interfaces.Preferences
+import app.aaps.pump.tandem.common.alerts.TandemAlerts
 import app.aaps.pump.tandem.common.comm.ui.TandemUICommunication
 import app.aaps.pump.tandem.common.data.defs.RefreshData
 import app.aaps.pump.tandem.common.database.data.DbDataHandler
@@ -36,7 +36,7 @@ class TandemUiController(
     var preferences: Preferences,
     var uiInteraction: app.aaps.core.interfaces.ui.UiInteraction,
     var dbDataHandler: DbDataHandler,
-    var notificationManager: NotificationManager,
+    private val tandemAlerts: TandemAlerts,
     var tandemPumpConnector: TandemPumpConnector,
     val config: Config
 )   {
@@ -56,7 +56,7 @@ class TandemUiController(
                                                       aapsLogger= aapsLogger,
                                                       uiInteraction = uiInteraction,
                                                       preferences = preferences,
-                                                      notificationManager = notificationManager)
+                                                      tandemAlerts = tandemAlerts)
 
         this.tandemUICommunication.tandemPumpCommunicationManager = tandemPumpConnector.getCommunicationManager()
     }
@@ -205,28 +205,21 @@ class TandemUiController(
                     list.add(eventDto)
                 }
 
-
-                val list2 = ds.dataQE.value!!
-
-                list2.clear()
-                list2.addAll(list)
-
+                // A new list object each time: Compose does not show a change inside the list it already has.
+                ds.dataQE.value = list
                 ds.dataQELoaded.value = true
 
-                aapsLogger.debug(TAG, "QE Items ${list2.size}")
+                aapsLogger.debug(TAG, "QE Items ${list.size}")
 
             }
             DatabaseTarget.PUMP_HISTORY      -> {
 
                 val list = dbDataHandler.getHistoryRecords(queryParameters)
 
-                val list2 = ds.dataHistory.value!!
+                aapsLogger.debug(TAG, "History Items ${list.size}")
 
-                list2.clear()
-                list2.addAll(list)
-
-                aapsLogger.debug(TAG, "History Items ${list2.size}")
-
+                // A new list object, as above.
+                ds.dataHistory.value = list.toMutableList()
                 ds.dataHistoryLoaded.value = true
             }
         }

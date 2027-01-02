@@ -1,16 +1,14 @@
 package app.aaps.pump.tandem.common.comm
 
 import android.content.Context
-import app.aaps.core.interfaces.notifications.NotificationId
-import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.pump.PumpSync
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.Event
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.pump.common.defs.PumpDriverState
-import app.aaps.pump.common.defs.PumpErrorType
-import app.aaps.pump.common.utils.PumpUtil
+import app.aaps.pump.tandem.common.defs.PumpErrorType
+import app.aaps.pump.tandem.common.util.PumpUtil
 import app.aaps.pump.tandem.common.comm.TandemPumpCommunicationManager.OperationMode
 import app.aaps.pump.tandem.common.comm.data.CommunicationListener
 import app.aaps.pump.tandem.common.comm.link.TandemLink
@@ -43,17 +41,16 @@ import org.mockito.Mockito.mock
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.junit.jupiter.MockitoSettings
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.anyVararg
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.doAnswer
-import org.mockito.kotlin.eq
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
+import kotlin.concurrent.thread
 
 /**
  * Tests of the low-level driver with a mocked [TandemLink]. The mocked link answers at once, in the thread of the
@@ -67,7 +64,6 @@ class TandemPumpCommunicationManagerTest {
     @Mock lateinit var rxBus: RxBus
     @Mock lateinit var preferences: Preferences
     @Mock lateinit var context: Context
-    @Mock lateinit var notificationManager: NotificationManager
     @Mock lateinit var pumpSync: PumpSync
     @Mock lateinit var dataStore: TandemUiStateWriter
     @Mock lateinit var communicationListener: CommunicationListener
@@ -96,7 +92,7 @@ class TandemPumpCommunicationManagerTest {
         tandemDataStore = dataStore
 
         pumpStatus = TandemPumpStatus(rxBus, preferences, aapsLogger)
-        pumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, notificationManager, pumpSync, preferences, pumpStatus)
+        pumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, pumpSync, preferences, pumpStatus)
         PumpUtil.driverStatusInternal = PumpDriverState.Sleeping
         pumpUtil.preventReconnect = false
 
@@ -218,8 +214,8 @@ class TandemPumpCommunicationManagerTest {
         assertThat(manager.errorConnecting).isTrue()
         assertThat(pumpStatus.pumpConnectedFlow.value).isFalse()
         assertThat(pumpUtil.errorType).isEqualTo(PumpErrorType.PumpPairInvalidPairCode)
-        verify(preferences).put(TandemIntPreferenceKey.PumpPairStatus, -2)
-        verify(notificationManager).post(eq(NotificationId.TANDEM_PAIRING_CODE_ISSUE), any<String>(), any(), any<Int>(), anyOrNull(), any(), anyOrNull())
+        // The plugin follows this status and raises the alert.
+        verify(preferences).put(TandemIntPreferenceKey.PumpPairStatus, TandemPumpUtil.PAIR_STATUS_CODE_NOT_VALID)
         verify(dataStore).postPumpConnected(false)
     }
 
@@ -382,6 +378,33 @@ class TandemPumpCommunicationManagerTest {
         verify(communicationListener).onReceiveMessage(any())
     }
 
+    /**
+     * The handshake ends in a thread of its own, and the queue can start at once. `connect` looks at the result only every
+     * 500 ms. A history read that has started by then must still get its answers.
+     */
+    @Test
+    fun `a command with a listener that starts before connect returns gets its answer`() {
+        val link = silentLink()
+        var other: Thread? = null
+        doAnswer {
+            other = thread {
+                Thread.sleep(50)
+                handshake()
+                manager.communicationListener = communicationListener
+                manager.sendCommandWithListener(TimeSinceResetRequest())
+            }
+        }.whenever(link).start()
+        nextLinks.add(link)
+
+        assertThat(manager.connect()).isTrue()
+        other?.join()
+        val answer = timeSinceReset()
+        manager.onMessage(answer)
+
+        assertThat(manager.operationMode).isEqualTo(OperationMode.ExternalListenerOperation)
+        verify(communicationListener).onReceiveMessage(answer)
+    }
+
     @Test
     fun `a command with a listener is not sent when there is no link`() {
         assertThat(manager.sendCommandWithListener(TimeSinceResetRequest())).isFalse()
@@ -464,6 +487,16 @@ class TandemPumpCommunicationManagerTest {
         assertThat(events[0]).isInstanceOf(EventHandleQualifyingEvent::class.java)
         val refresh = events[1] as EventRefreshPumpData
         assertThat(refresh.refreshEvents).containsExactly(RefreshData.PUMP_ALARMS)
+    }
+
+    /** A malfunction can stop the insulin as an alarm does, so the user must not wait for the next status read. */
+    @Test
+    fun `a malfunction event also asks for a read, an alert event does not`() {
+        manager.onQualifyingEvents(setOf(QualifyingEvent.MALFUNCTION))
+        assertThat((sentEvents()[1] as EventRefreshPumpData).refreshEvents).containsExactly(RefreshData.PUMP_ALARMS)
+
+        manager.onQualifyingEvents(setOf(QualifyingEvent.ALERT))
+        assertThat(sentEvents().filterIsInstance<EventRefreshPumpData>()).hasSize(1)
     }
 
     // ----- errors -----

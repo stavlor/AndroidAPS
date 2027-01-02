@@ -1,14 +1,14 @@
 package app.aaps.pump.tandem.common.driver.connector
 
 import app.aaps.core.interfaces.pump.PumpSync
-import app.aaps.pump.common.defs.BolusData
+import app.aaps.pump.tandem.common.defs.BolusData
 import app.aaps.pump.common.defs.PumpDriverState
 import app.aaps.pump.common.defs.TempBasalPair
 import app.aaps.pump.common.driver.connector.commands.data.AdditionalResponseDataInterface
-import app.aaps.pump.common.driver.connector.commands.parameters.PumpConfigurationTypeInterface
-import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
+import app.aaps.pump.tandem.common.driver.connector.commands.parameters.PumpConfigurationTypeInterface
+import app.aaps.pump.tandem.common.driver.connector.commands.response.DataCommandResponse
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
-import app.aaps.pump.common.utils.PumpUtil
+import app.aaps.pump.tandem.common.util.PumpUtil
 import app.aaps.pump.tandem.common.comm.ui.TandemUiStateWriter
 import app.aaps.pump.tandem.common.data.defs.TandemPumpSettingType
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
@@ -25,7 +25,6 @@ import app.aaps.shared.tests.TestBaseWithProfile
 import com.google.common.truth.Truth.assertThat
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlarmStatusResponse.AlarmResponseType
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlertStatusResponse.AlertResponseType
-import com.jwoglom.pumpx2.pump.messages.response.currentStatus.MalfunctionBitmaskStatusResponse
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -38,7 +37,6 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
-import java.math.BigInteger
 
 /**
  * Unit tests of [TandemPumpConnectionManager] with a mocked [TandemPumpConnector]. The pump status and the util are
@@ -62,7 +60,7 @@ class TandemPumpConnectionManagerTest : TestBaseWithProfile() {
         TandemCustomCommand.doTranslation(rh)
 
         pumpStatus = TandemPumpStatus(rxBus, preferences, aapsLogger)
-        tandemPumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, notificationManager, pumpSync, preferences, pumpStatus)
+        tandemPumpUtil = TandemPumpUtil(aapsLogger, rxBus, context, rh, pumpSync, preferences, pumpStatus)
         PumpUtil.driverStatusInternal = PumpDriverState.Sleeping
 
         manager = TandemPumpConnectionManager(pumpStatus, tandemPumpUtil, aapsLogger, context, preferences, connector)
@@ -239,10 +237,6 @@ class TandemPumpConnectionManagerTest : TestBaseWithProfile() {
         whenever(it.alerts).thenReturn(types.toSet())
     }
 
-    private fun malfunction(bitmask: Long, matchesAlert: Boolean) = MalfunctionStatusDto(matchesAlert).also {
-        it.parse(MalfunctionBitmaskStatusResponse.buildCargo(BigInteger.valueOf(bitmask)))
-    }
-
     @Test
     fun `pump info sets the serial number when it is not known`() {
         pumpStatus.serialNumber = 0L
@@ -328,14 +322,11 @@ class TandemPumpConnectionManagerTest : TestBaseWithProfile() {
     }
 
     @Test
-    fun `a malfunction sets the semaphore only when no alert or alarm shows it`() {
-        manager.postProcessCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, answer(malfunction(0L, matchesAlert = false)))
+    fun `a malfunction sets the semaphore`() {
+        manager.postProcessCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, answer(MalfunctionStatusDto(null)))
         assertThat(pumpStatus.semaphoreNotifications).isFalse()
 
-        manager.postProcessCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, answer(malfunction(1L, matchesAlert = true)))
-        assertThat(pumpStatus.semaphoreNotifications).isFalse()
-
-        manager.postProcessCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, answer(malfunction(1L, matchesAlert = false)))
+        manager.postProcessCustomCommand(TandemCustomCommand.GET_MALFUNCTIONS, answer(MalfunctionStatusDto("12-0x2071")))
         assertThat(pumpStatus.semaphoreNotifications).isTrue()
     }
 

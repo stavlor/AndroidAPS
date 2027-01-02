@@ -49,12 +49,13 @@ import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.pump.StepProgressIndicator
 import app.aaps.core.ui.compose.siteRotation.SiteLocationPicker
-import app.aaps.pump.common.defs.PumpRunningState
-import app.aaps.pump.common.test.PreviewAAPSLogger
-import app.aaps.pump.common.test.PreviewResourceHelper
+import app.aaps.pump.tandem.common.defs.PumpRunningState
+import app.aaps.pump.tandem.common.test.PreviewAAPSLogger
+import app.aaps.pump.tandem.common.test.PreviewResourceHelper
 import app.aaps.pump.tandem.R
 import app.aaps.pump.tandem.common.comm.ui.CoreCartridgeActionsModelInterface
 import app.aaps.pump.tandem.common.comm.ui.CoreCartridgeActionsModelTest
+import app.aaps.pump.tandem.common.comm.ui.thatCanBeDismissed
 import app.aaps.pump.tandem.common.data.defs.RefreshData
 import app.aaps.core.ui.R as Rco
 import app.aaps.pump.tandem.common.driver.LocalTandemDataStore
@@ -142,7 +143,7 @@ fun FillTubingScreen(
     val exitFillTubingState = ds.exitFillTubingState.observeAsState()
 
     val notificationBundle = ds.notificationBundle.observeAsState()
-    val notifications: List<Any> = notificationBundle.value?.get()?.toList() ?: emptyList()
+    val notifications: List<Any> = notificationBundle.value?.thatCanBeDismissed() ?: emptyList()
 
     val isInActiveMode = inFillTubingMode.value == true || exitFillTubingState.value != null
     val hasActiveNotifications = notifications.isNotEmpty()

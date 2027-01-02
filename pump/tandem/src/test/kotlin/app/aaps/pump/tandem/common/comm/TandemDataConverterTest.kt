@@ -1,17 +1,17 @@
 package app.aaps.pump.tandem.common.comm
 
 import android.content.Context
-import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.interfaces.aps.APS
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.objects.extensions.pureProfileFromJson
 import app.aaps.core.objects.profile.ProfileSealed
-import app.aaps.pump.common.data.BasalProfileDto
-import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
+import app.aaps.pump.tandem.common.data.BasalProfileDto
+import app.aaps.pump.tandem.common.driver.connector.commands.response.DataCommandResponse
 import app.aaps.pump.common.driver.connector.defs.PumpCommandType
-import app.aaps.pump.common.defs.BolusType
+import app.aaps.pump.tandem.common.defs.BolusType
+import app.aaps.pump.tandem.TandemMobiPumpModel
 import app.aaps.pump.tandem.common.data.IDPSegmentDto
 import app.aaps.pump.tandem.common.data.PumpProfileDto
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
@@ -79,7 +79,7 @@ class TandemDataConverterTest : TestBase() {
         `when`(rh.gs(anyInt(), anyString())).thenReturn("")
         `when`(activePlugin.activeAPS).thenReturn(aps)
         `when`(tandemPumpUtil.gson).thenReturn(gson)
-        `when`(tandemPumpStatus.pumpType).thenReturn(PumpType.TANDEM_MOBI_BT)
+        `when`(tandemPumpStatus.pumpType).thenReturn(TandemMobiPumpModel)
 
     }
 
@@ -117,6 +117,15 @@ class TandemDataConverterTest : TestBase() {
         assertEquals(0.5, bolusData.amountImmediateDelivered!!, 0.0001)
         assertEquals(2.0, bolusData.amountImmediateRequested!!, 0.0001)
         assertFalse(bolusData.fullyDelivered)
+    }
+
+    /** 285 * 0.001 is 0.28500000000000003, which is 0.29 U on two decimals. The pump gave 0.285 U. */
+    @Test
+    fun getBolusGivesTheExactAmount() {
+        val bolusData = this.unitToTest!!.getBolus(LastBolusStatusV2Response(1, BOLUS_ID, BOLUS_PUMP_SECONDS, 285, 3, 8, 0, 0, 1230)).value!!
+
+        assertEquals(0.285, bolusData.amountImmediateDelivered)
+        assertEquals(1.23, bolusData.amountImmediateRequested)
     }
 
     @Test

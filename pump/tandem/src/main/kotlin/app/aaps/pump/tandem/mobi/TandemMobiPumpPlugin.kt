@@ -6,7 +6,6 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import app.aaps.core.data.model.BS
 import app.aaps.core.data.plugin.PluginType
-import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.data.pump.defs.TimeChangeType
 import app.aaps.core.data.ue.LogSource
 import app.aaps.core.interfaces.constraints.Constraint
@@ -14,8 +13,6 @@ import app.aaps.core.interfaces.constraints.PluginConstraints
 import app.aaps.core.interfaces.di.PumpDriver
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
-import app.aaps.core.interfaces.notifications.AlarmSound
-import app.aaps.core.interfaces.notifications.NotificationId
 import app.aaps.core.interfaces.notifications.NotificationManager
 import app.aaps.core.interfaces.plugin.ActivePlugin
 import app.aaps.core.interfaces.plugin.PluginBase
@@ -37,34 +34,41 @@ import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.collectResilient
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
+import app.aaps.pump.tandem.TandemLogSource
+import app.aaps.pump.tandem.TandemMobiPumpModel
+import app.aaps.pump.tandem.mobi.ui.icons.IcPluginTMobi
 import kotlinx.coroutines.runBlocking
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 
-import app.aaps.core.ui.compose.icons.IcPluginTMobi
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.pump.tandem.R
 import app.aaps.pump.common.PumpPluginAbstract
 import app.aaps.pump.common.data.PumpStatus
 
 import app.aaps.pump.common.sync.PumpSyncStorage
-import app.aaps.pump.common.utils.ProfileUtil
-import app.aaps.pump.tandem.common.TandemLogSource
+import app.aaps.pump.tandem.common.util.TandemProfileUtil
 import app.aaps.pump.tandem.common.util.TandemPumpUtil
 
-import app.aaps.pump.common.R as Rc
 
-import app.aaps.pump.common.defs.*
+import app.aaps.pump.common.defs.PumpHistoryEntryGroup
+import app.aaps.pump.common.defs.PumpTypeGroupConfig
+import app.aaps.pump.common.defs.TempBasalPair
+import app.aaps.pump.tandem.common.defs.BolusData
+import app.aaps.pump.tandem.common.defs.PumpErrorType
 import app.aaps.pump.common.defs.PumpDriverState
-import app.aaps.pump.common.defs.PumpRunningState
-import app.aaps.pump.common.driver.connector.commands.response.DataCommandResponse
+import app.aaps.pump.tandem.common.defs.PumpRunningState
+import app.aaps.pump.tandem.common.driver.connector.commands.response.DataCommandResponse
 import app.aaps.pump.common.driver.history.PumpHistoryPeriod
 import app.aaps.pump.common.driver.refresh.PumpDataRefreshAction
 import app.aaps.pump.common.driver.refresh.PumpDataRefreshCapable
 import app.aaps.pump.common.driver.refresh.PumpDataRefreshType
-import app.aaps.pump.common.events.EventPumpForceDisconnect
-import app.aaps.pump.common.events.EventPumpConnectionParametersChanged
-import app.aaps.pump.tandem.common.comm.TandemNotificationsProcessor
+import app.aaps.pump.tandem.common.alerts.TandemAlerts
+import app.aaps.pump.tandem.common.alerts.TandemPumpAlarm
+import app.aaps.pump.tandem.common.alerts.TandemPumpAlert
+import app.aaps.pump.tandem.common.alerts.TandemPumpNotice
+import app.aaps.pump.tandem.common.events.EventPumpForceDisconnect
+import app.aaps.pump.tandem.common.events.EventPumpConnectionParametersChanged
 import app.aaps.pump.tandem.common.driver.TandemPumpStatus
 import app.aaps.pump.tandem.mobi.driver.TandemMobiPumpDriverConfiguration
 import app.aaps.pump.tandem.common.comm.history.HistoryRetriever
@@ -72,7 +76,6 @@ import app.aaps.pump.tandem.common.comm.qe.QualifyingEventHandler
 import app.aaps.pump.tandem.common.data.defs.QuickBolusType
 import app.aaps.pump.tandem.common.data.defs.RefreshData
 import app.aaps.pump.tandem.common.data.defs.SiteReminderPreset
-import app.aaps.pump.tandem.common.data.defs.TandemNotificationType
 import app.aaps.pump.tandem.common.data.defs.TandemPumpSettingType
 import app.aaps.pump.tandem.common.database.data.DbDataHandler
 import app.aaps.pump.tandem.common.driver.connector.TandemPumpConnectionManager
@@ -98,6 +101,7 @@ import app.aaps.pump.tandem.mobi.ui.overview.MobiComposeContent
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.request.control.SetTempRateRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.StopTempRateResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlertStatusResponse.AlertResponseType
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.PumpGlobalsResponse
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -164,7 +168,7 @@ class TandemMobiPumpPlugin(
     val tandemUiController: TandemUiController,
     val resourceHelper: ResourceHelper,
     var blePreCheck: BlePreCheck,
-    val tandemNotificationsProcessor: TandemNotificationsProcessor,
+    val tandemAlerts: TandemAlerts,
     pumpEnactResultProvider: () -> PumpEnactResult,
     bolusProgressData: BolusProgressData,
     notificationManager: NotificationManager
@@ -187,7 +191,7 @@ class TandemMobiPumpPlugin(
         .icon(IcPluginTMobi)
         .pluginName(TextRef.AndroidRes(R.string.tandem_name_mobi_short))
         .description(TextRef.AndroidRes(R.string.description_pump_tandem_mobi)),
-    pumpType = PumpType.TANDEM_MOBI_BT,
+    pumpType = TandemMobiPumpModel,
     rh = rh,
     aapsLogger = aapsLogger,
     commandQueue = commandQueue,
@@ -211,21 +215,21 @@ class TandemMobiPumpPlugin(
     notificationManager = notificationManager
 ), Pump, PluginConstraints, PumpDataRefreshCapable {
 
-    override val logSources: List<LogSource> = listOf(TandemLogSource)
-
     // variables for handling statuses and history
     private var tandemService: TandemService? = null
     private val versionInternal = TandemMobiPluginVersion()
     var newQuickBolusType : QuickBolusType? = null
 
+    override val logSources: List<LogSource> = listOf(TandemLogSource)
+
     private var coroutineScope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
 
     override suspend fun onStart() {
-        aapsLogger.debug(LTag.PUMP, model().model + " started (Tandem Mobi) - $version - dev version: ${versionInternal.devVersion}")
+        aapsLogger.debug(LTag.PUMP, model().description + " started (Tandem Mobi) - $version - dev version: ${versionInternal.devVersion}")
         // dbDataHandler.databaseStatistics() // this is just in case we want to debug database
+        dbDataHandler.deleteOldRecords()
 
-        //PumpHistoryEntryGroup.doTranslation(resourceHelper)
         PumpHistoryEntryGroup.filterByGroupConfig(PumpTypeGroupConfig.tMobi)
         PumpHistoryPeriod.doTranslation(resourceHelper)
         SiteReminderPreset.doTranslation(resourceHelper)
@@ -245,6 +249,7 @@ class TandemMobiPumpPlugin(
         isDriverInitialized = false
         pumpStatus.clearTbr()
         pumpStatus.resetPumpSettings()
+        tandemAlerts.resolveAll()
     }
 
 
@@ -261,7 +266,7 @@ class TandemMobiPumpPlugin(
         }
         aapsLogger.debug(TAG, "initPumpStatusData: $pumpStatus")
 
-        pumpType = PumpType.TANDEM_MOBI_BT
+        pumpType = TandemMobiPumpModel
 
         aapsLogger.debug(LTag.PUMP, "pumpDescription: $pumpDescription")
 
@@ -291,7 +296,7 @@ class TandemMobiPumpPlugin(
             aapsLogger.debug(TAG, "initPumpStatusData: setPumpDescription maxTempAbsolute with value from settings: $preference")
         }
 
-        pumpStatus.pumpType = PumpType.TANDEM_MOBI_BT
+        pumpStatus.pumpType = TandemMobiPumpModel
     }
 
     override fun onStartScheduledPumpActions() {
@@ -341,6 +346,14 @@ class TandemMobiPumpPlugin(
             checkIfConfigurationChanged()
         }.launchIn(coroutineScope)
 
+        // Also gives the status of now, so after an app restart the user is told again.
+        preferences.observe(TandemIntPreferenceKey.PumpPairStatus).onEach { status ->
+            when (status) {
+                TandemPumpUtil.PAIR_STATUS_CODE_NOT_VALID                       -> tandemAlerts.pairingNotValid(pumpStatus.serialNumber)
+                TandemPumpUtil.PAIR_STATUS_DONE, TandemPumpUtil.PAIR_STATUS_NONE -> tandemAlerts.pairingDone()
+            }
+        }.launchIn(coroutineScope)
+
         // check status every minute (if any status needs refresh we send readStatus command)
         startRefreshOfPumpCommands()
 
@@ -371,10 +384,11 @@ class TandemMobiPumpPlugin(
 
 
     override fun doCustomScheduledActions() {
+        tandemAlerts.endOldInfo()
         if (pumpStatus.tandemSiteReminder!=null && pumpStatus.tandemSiteReminder!!>0) {
             if (System.currentTimeMillis() > pumpStatus.tandemSiteReminder!!) {
                 aapsLogger.error(TAG, "Show notification and delete")
-                tandemPumpUtil.sendNotification(TandemNotificationType.SiteReminder)
+                tandemAlerts.siteReminder()
                 pumpStatus.tandemSiteReminder = null
                 preferences.remove(TandemLongNonPreferenceKey.SiteReminderDateTime)
             }
@@ -600,9 +614,12 @@ class TandemMobiPumpPlugin(
 
 
     // Pump Interface
+    /** With no paired pump the queue drops its commands. Else it waits for a link for 2 minutes and then raises an alarm. */
+    override fun isConfigured(): Boolean = tandemPumpUtil.isPumpPaired()
+
     override fun isInitialized(): Boolean {
         if (displayConnectionMessages) aapsLogger.debug(LTag.PUMP, "isInitialized $isDriverInitialized")
-        return isDriverInitialized
+        return isDriverInitialized && isConfigured()
     }
 
     override fun isSuspended(): Boolean {
@@ -714,7 +731,7 @@ class TandemMobiPumpPlugin(
         pumpSync.syncStopTemporaryBasalWithPumpId(
             timestamp = System.currentTimeMillis(),
             endPumpId = pumpId,
-            pumpType = PumpType.TANDEM_MOBI_BT,
+            pumpType = TandemMobiPumpModel,
             pumpSerial = serialNumber()
         )
         pumpStatus.currentTempBasalInternal = null
@@ -732,7 +749,7 @@ class TandemMobiPumpPlugin(
     // Custom Events used By Mobi:
     //   - Custom_1 - (simple pump status after UI)
     //   - Custom_2 - Set QuickBolus settings on pump
-    //   - Custom_3 - Read Alarms
+    //   - Custom_3 - Read alarms, alerts and malfunctions
     private fun refreshAnyStatusThatNeedsToBeRefreshed(): Boolean {
         val statusRefresh = workWithStatusRefresh(
             PumpDataRefreshAction.GetData, null,
@@ -810,8 +827,7 @@ class TandemMobiPumpPlugin(
                         } else {
                             val (success, description) = setQuickBolus(quickBolusType)
                             if (success) {
-                                tandemPumpUtil.sendNotification(notificationType = TandemNotificationType.TandemPumpSettingsUpdated,
-                                                                description)
+                                tandemAlerts.settingsChanged(description)
                             }
                             this.newQuickBolusType = null
                         }
@@ -820,8 +836,8 @@ class TandemMobiPumpPlugin(
 
 
                     PumpDataRefreshType.Custom_3 -> {
-                        aapsLogger.info(LTag.PUMP, "Refresh_Custom_3 (read Alarms)")
-                        readNotificationsForSemaphoreAndAlarms()
+                        aapsLogger.info(LTag.PUMP, "Refresh_Custom_3 (read what the pump reports)")
+                        readPumpNotifications()
                     }
 
                     PumpDataRefreshType.RemainingInsulin -> {
@@ -894,7 +910,7 @@ class TandemMobiPumpPlugin(
                         pumpSync.syncStopTemporaryBasalWithPumpId(
                             timestamp = System.currentTimeMillis(),
                             pumpSerial = serialNumber(),
-                            pumpType = PumpType.TANDEM_MOBI_BT,
+                            pumpType = TandemMobiPumpModel,
                             endPumpId = tandemPumpUtil.getPrefixedIdForDb(pumpEventId = tbrId, isBolus = false)
                         )
                     }
@@ -914,7 +930,7 @@ class TandemMobiPumpPlugin(
             pumpSync.syncStopTemporaryBasalWithPumpId(
                 timestamp = System.currentTimeMillis(),
                 pumpSerial = serialNumber(),
-                pumpType = PumpType.TANDEM_MOBI_BT,
+                pumpType = TandemMobiPumpModel,
                 endPumpId = tandemPumpUtil.getPrefixedIdForDb(pumpEventId = event.stopTempRateResponse.tempRateId.toLong(), isBolus = false)
             )
         }
@@ -929,7 +945,7 @@ class TandemMobiPumpPlugin(
         aapsLogger.info(LTag.PUMP, "Refresh_PumpStatus")
         pumpConnectionManager.getPumpStatus()
 
-        readNotificationsForSemaphoreAndAlarms()
+        readPumpNotifications()
 
         if (readHistory) {
             historyRetriever.downloadHistory()
@@ -937,49 +953,27 @@ class TandemMobiPumpPlugin(
     }
 
 
-    private fun readNotificationsForSemaphoreAndAlarms(alarmsOnly: Boolean=false) {
+    /**
+     * Reads what the pump reports and raises it ([TandemAlerts]). Also an empty list counts: then the ones that were active are over.
+     * A list that could not be read changes nothing. The lamp on the Tandem screen is set where the answers are handled
+     * (`TandemPumpConnectionManager.postProcessCustomCommand`).
+     */
+    private fun readPumpNotifications() {
+        for (command in listOf(TandemCustomCommand.GET_ALARMS, TandemCustomCommand.GET_ALERTS, TandemCustomCommand.GET_MALFUNCTIONS)) {
+            val response = pumpConnectionManager.executeCustomCommand(command)
+            if (!response.isSuccess) continue
 
-        val commandList = if (alarmsOnly)
-                              listOf(TandemCustomCommand.GET_ALARMS)
-                          else
-                             listOf(TandemCustomCommand.GET_ALARMS,
-                                    TandemCustomCommand.GET_ALERTS,
-                                    TandemCustomCommand.GET_MALFUNCTIONS)
-
-        var notificationFound = false
-
-        for (command in commandList) {
-            val customCommandResponse = pumpConnectionManager.executeCustomCommand(command)
-
-            if (customCommandResponse.isSuccess) {
-                when(val valueOfResponse = customCommandResponse.value) {
-                    is AlarmStatusDto -> {
-                        if (valueOfResponse.alarms.isNotEmpty()) {
-                            notificationFound = true
-                            tandemNotificationsProcessor.processAlarms(valueOfResponse.alarms)
-                            break
-                        }
-                    }
-                    is AlertStatusDto -> {
-                        if (valueOfResponse.alerts.isNotEmpty()) {
-                            notificationFound = true
-                            break
-                        }
-                    }
-                    is MalfunctionStatusDto -> {
-                        if (valueOfResponse.hasMalfunction() && !valueOfResponse.malfunctionMatchesActiveAlertOrAlarm) {
-                            notificationFound = true
-                            break
-                        }
-                    }
-                }
+            when (val value = response.value) {
+                is AlarmStatusDto       -> tandemAlerts.pumpReports(pumpStatus.serialNumber, TandemPumpNotice.Report.ALARM, TandemPumpAlarm.notices(value.alarms))
+                is AlertStatusDto       -> tandemAlerts.pumpReports(pumpStatus.serialNumber, TandemPumpNotice.Report.ALERT, TandemPumpAlert.notices(notConfirmedByAaps(value.alerts)))
+                is MalfunctionStatusDto -> tandemAlerts.pumpReports(pumpStatus.serialNumber, TandemPumpNotice.Report.MALFUNCTION, listOfNotNull(value.code?.let { TandemPumpNotice.malfunction(it) }))
             }
         }
-
-        if (notificationFound && alarmsOnly && !pumpStatus.semaphoreNotifications) {
-            pumpStatus.semaphoreNotifications = true
-        }
     }
+
+    /** Without the alert that AAPS has just confirmed on the pump, when the user wants that. */
+    private fun notConfirmedByAaps(alerts: Set<AlertResponseType>): Set<AlertResponseType> =
+        if (preferences.get(TandemBooleanPreferenceKey.AutoConfirmLowBasalDelivery)) alerts - AlertResponseType.MIN_BASAL_ALERT2 else alerts
 
 
     private fun initializePump(realInit: Boolean): Boolean {
@@ -1057,7 +1051,7 @@ class TandemMobiPumpPlugin(
     var runTestOnce: Boolean = true
 
 
-    override fun isThisProfileSet(profile: PumpProfile): Boolean {
+    override suspend fun isThisProfileSet(profile: PumpProfile): Boolean {
 
         aapsLogger.debug(TAG, "isThisProfileSet")
 
@@ -1076,8 +1070,8 @@ class TandemMobiPumpPlugin(
             aapsLogger.debug(TAG, "  Pump Profile:     null, returning false")
             return false
         } else {
-            val profileAsString = ProfileUtil.getBasalProfilesDisplayableAsStringOfArrayV2(profile, PumpType.TANDEM_MOBI_BT)
-            val profileDriver = ProfileUtil.getProfilesByHourToString(pumpStatus.basalsByHour)
+            val profileAsString = TandemProfileUtil.basalsByHourAsString(profile, TandemMobiPumpModel)
+            val profileDriver = TandemProfileUtil.basalsByHourAsString(pumpStatus.basalsByHour)
 
             aapsLogger.debug(TAG, "AAPS Profile:     $profileAsString")
             aapsLogger.debug(TAG, "Pump Profile:     $profileDriver")
@@ -1194,17 +1188,11 @@ class TandemMobiPumpPlugin(
             }
 
             if (changedItems.isNotEmpty()) {
-                val changedItemsString = changedItems.joinToString(", ")
-
-                tandemPumpUtil.sendNotification(notificationType = TandemNotificationType.TandemPumpSettingsUpdated,
-                                                changedItemsString)
+                tandemAlerts.settingsChanged(changedItems.joinToString(", "))
             }
 
             if (failedToChangeItems.isNotEmpty()) {
-                val changedItemsString = failedToChangeItems.joinToString(", ")
-
-                tandemPumpUtil.sendNotification(notificationType = TandemNotificationType.TandemPumpSettingsFailedToUpdate,
-                                                changedItemsString)
+                tandemAlerts.settingsNotChanged(failedToChangeItems.joinToString(", "))
             }
         }
     }
@@ -1267,17 +1255,19 @@ class TandemMobiPumpPlugin(
                     aapsLogger.error(TAG, "Time difference between phone and pump is more than 60s ($diff)")
 
                     if (!pumpStatus.tandemPumpFirmware.isMobi()) {
-                        tandemPumpUtil.sendNotification(TandemNotificationType.TimeDifferenceTooBig, 60, diff)
+                        tandemAlerts.timeDifference(pumpStatus.serialNumber, limit = 60, seconds = diff)
                     } else {
 
                         val time = pumpConnectionManager.setTime()
 
                         if (time.isSuccess) {
-                            tandemPumpUtil.sendNotification(TandemNotificationType.DateTimeUpdated)
+                            tandemAlerts.timeUpdated()
                         } else {
                             aapsLogger.error(LTag.PUMP, "Setting time on pump failed.")
                         }
                     }
+                } else {
+                    tandemAlerts.timeRight()
                 }
             }
         } catch (ex: Exception) {
@@ -1292,14 +1282,16 @@ class TandemMobiPumpPlugin(
 
     override fun deliverBolus(detailedBolusInfo: DetailedBolusInfo): PumpEnactResult {
         aapsLogger.info(LTag.PUMP, logPrefix + "deliverBolus - " + BolusDeliveryType.DeliveryPrepared)
-        return if (detailedBolusInfo.insulin > pumpStatus.reservoirRemainingUnits) {
+        // Null: the reservoir was not read yet. The pump itself refuses a bolus that it cannot give.
+        val reservoir = pumpStatus.reservoirRemainingUnits
+        return if (reservoir != null && detailedBolusInfo.insulin > reservoir) {
             pumpEnactResultProvider() //
                 .success(false) //
                 .enacted(false) //
                 .comment(
                     rh.gs(
-                        TextRef.AndroidRes(Rc.string.pump_cmd_err_bolus_could_not_be_delivered_no_insulin),
-                        pumpStatus.reservoirRemainingUnits,
+                        TextRef.AndroidRes(R.string.pump_cmd_err_bolus_could_not_be_delivered_no_insulin),
+                        reservoir,
                         detailedBolusInfo.insulin
                     )
                 )
@@ -1332,7 +1324,7 @@ class TandemMobiPumpPlugin(
                 pumpStatus.lastBolusData = bolusData
 
                 // we subtract insulin, exact amount will be visible with next remainingInsulin update.
-                pumpStatus.reservoirRemainingUnits -= detailedBolusInfo.insulin
+                pumpStatus.reservoirRemainingUnits = pumpStatus.reservoirRemainingUnits?.let { it - detailedBolusInfo.insulin }
 
                 incrementStatistics(if (detailedBolusInfo.bolusType == BS.Type.SMB)
                                         TandemLongNonPreferenceKey.SmbBoluses
@@ -1379,7 +1371,7 @@ class TandemMobiPumpPlugin(
                     // came too late. The queue raises no alarm once stop was pressed, so the driver tells the user.
                     aapsLogger.error(TAG, "Bolus could not be stopped: ${detailedBolusInfo.insulin} U of $requestedInsulin U given")
                     val text = rh.gs(TextRef.AndroidRes(R.string.tandem_bolus_not_stopped), detailedBolusInfo.insulin, requestedInsulin)
-                    notificationManager.post(NotificationId.TANDEM_BOLUS_DELIVERY_FAILED, text, sound = AlarmSound.BOLUS_ERROR)
+                    tandemAlerts.bolusNotStopped(given = detailedBolusInfo.insulin, requested = requestedInsulin)
                     pumpEnactResultProvider().success(false) //
                         .enacted(true) //
                         .bolusDelivered(detailedBolusInfo.insulin)
@@ -1394,7 +1386,7 @@ class TandemMobiPumpPlugin(
                 pumpEnactResultProvider() //
                     .success(false) //
                     .enacted(false) //
-                    .comment(rh.gs(TextRef.AndroidRes(Rc.string.pump_cmd_err_bolus_could_not_be_delivered)))
+                    .comment(rh.gs(TextRef.AndroidRes(R.string.pump_cmd_err_bolus_could_not_be_delivered)))
             }
         }
     }
@@ -1440,7 +1432,7 @@ class TandemMobiPumpPlugin(
             // A running TBR would have to be cancelled first, so a new one must not be sent blind.
             aapsLogger.error(logPrefix + "setTempBasalPercent - TBR could not be read. Not setting a new one.")
             return pumpEnactResultProvider().success(false).enacted(false)
-                .comment(rh.gs(TextRef.AndroidRes(Rc.string.pump_cmd_err_tbr_could_not_be_delivered)))
+                .comment(rh.gs(TextRef.AndroidRes(R.string.pump_cmd_err_tbr_could_not_be_delivered)))
         }
         val tbrCurrent = (tbrRead as? TbrReadResult.Running)?.tbr  // null: no TBR running
         if (tbrCurrent != null) {
@@ -1464,7 +1456,7 @@ class TandemMobiPumpPlugin(
             if (!sendCancelTbrToPump()) {
                 aapsLogger.error(logPrefix + "setTempBasalPercent - Cancel TBR failed.")
                 return pumpEnactResultProvider().success(false).enacted(false)
-                    .comment(rh.gs(TextRef.AndroidRes(Rc.string.pump_cmd_err_cant_cancel_tbr_stop_op)))
+                    .comment(rh.gs(TextRef.AndroidRes(R.string.pump_cmd_err_cant_cancel_tbr_stop_op)))
             }
         }
 
@@ -1483,7 +1475,7 @@ class TandemMobiPumpPlugin(
                 .percent(percent).duration(durationInMinutes)
         } else {
             return pumpEnactResultProvider().success(false).enacted(false) //
-                .comment(rh.gs(TextRef.AndroidRes(Rc.string.pump_cmd_err_tbr_could_not_be_delivered)))
+                .comment(rh.gs(TextRef.AndroidRes(R.string.pump_cmd_err_tbr_could_not_be_delivered)))
         }
 
     }
@@ -1500,7 +1492,7 @@ class TandemMobiPumpPlugin(
             timestamp = tbr.start!!,
             isAbsolute = false,
             pumpSerial = serialNumber(),
-            pumpType = PumpType.TANDEM_MOBI_BT,
+            pumpType = TandemMobiPumpModel,
             type = tbrType,
             duration = (tbr.durationMinutes * 60 * 1000).toLong(),
             rate = PumpRate(percent.toDouble()),
@@ -1547,11 +1539,8 @@ class TandemMobiPumpPlugin(
     }
 
 
-    // private fun finishAction(overviewKey: String?) {
-    //     //if (overviewKey != null) rxBus.send(EventRefreshOverview(overviewKey, false))
-    //     //triggerUIChange()
-    //     //setRefreshButtonEnabled(true)
-    // }
+    /** Nothing to do: the screens of this driver observe the flows of the pump status. */
+    override fun triggerUIChange() {}
 
 
     override suspend fun cancelTempBasal(enforceNew: Boolean): PumpEnactResult {
@@ -1562,7 +1551,7 @@ class TandemMobiPumpPlugin(
             // The pump may still run the TBR: AAPS must keep it, and the cancel fails.
             aapsLogger.info(TAG, "cancelTempBasal - TBR could not be read, cancel failed.")
             return pumpEnactResultProvider().success(false).enacted(false) //
-                .comment(rh.gs(TextRef.AndroidRes(Rc.string.pump_cmd_err_cant_cancel_tbr)))
+                .comment(rh.gs(TextRef.AndroidRes(R.string.pump_cmd_err_cant_cancel_tbr)))
         }
 
         if (tbrRead == TbrReadResult.NotRunning) {
@@ -1579,7 +1568,7 @@ class TandemMobiPumpPlugin(
         } else {
             aapsLogger.info(TAG, "cancelTempBasal - Cancel TBR failed.")
             return pumpEnactResultProvider().success(false).enacted(false) //
-                .comment(rh.gs(TextRef.AndroidRes(Rc.string.pump_cmd_err_cant_cancel_tbr)))
+                .comment(rh.gs(TextRef.AndroidRes(R.string.pump_cmd_err_cant_cancel_tbr)))
         }
 
     }
@@ -1600,7 +1589,7 @@ class TandemMobiPumpPlugin(
                 pumpSync.syncStopTemporaryBasalWithPumpId(
                     timestamp = System.currentTimeMillis(),
                     pumpSerial = serialNumber(),
-                    pumpType = PumpType.TANDEM_MOBI_BT,
+                    pumpType = TandemMobiPumpModel,
                     endPumpId = tandemPumpUtil.getPrefixedIdForDb(pumpEventId = controlCommandResponse.id.toLong(), isBolus = false)
                 )
             }
@@ -1649,7 +1638,7 @@ class TandemMobiPumpPlugin(
         } else {
             pumpEnactResultProvider()
                 .success(false).enacted(false)
-                .comment(rh.gs(TextRef.AndroidRes(Rc.string.pump_cmd_err_basal_profile_could_not_be_set)))
+                .comment(rh.gs(TextRef.AndroidRes(R.string.pump_cmd_err_basal_profile_could_not_be_set)))
         }
 
     }
@@ -1660,7 +1649,7 @@ class TandemMobiPumpPlugin(
             when(pumpDataRefreshType) {
                 PumpDataRefreshType.RemainingInsulin -> {
                     val remaining = pumpStatus.reservoirRemainingUnits
-                    if (remaining > 50) 60 else if (remaining > 20) 30 else 15
+                    if (remaining == null) 15 else if (remaining > 50) 60 else if (remaining > 20) 30 else 15
                 }
                 PumpDataRefreshType.BatteryStatus    -> {
                     val power = pumpStatus.batteryRemaining ?: 0

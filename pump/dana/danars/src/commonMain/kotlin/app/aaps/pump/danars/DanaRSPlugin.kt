@@ -1,9 +1,7 @@
 package app.aaps.pump.danars
 
 import app.aaps.core.data.plugin.PluginType
-import app.aaps.core.data.pump.defs.ManufacturerType
 import app.aaps.core.data.pump.defs.PumpDescription
-import app.aaps.core.data.pump.defs.PumpType
 import app.aaps.core.data.time.T
 import app.aaps.core.data.ue.LogSource
 import app.aaps.core.interfaces.InterfacesStrings
@@ -40,14 +38,15 @@ import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.interfaces.utils.Round
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.CoreUiStrings
-import app.aaps.core.ui.compose.icons.IcPluginDanaI
 import app.aaps.core.ui.compose.preference.PreferenceSubScreenDef
 import app.aaps.core.ui.compose.pump.BleReadyCheck
 import app.aaps.pump.dana.DanaLogSources
 import app.aaps.pump.dana.DanaPump
+import app.aaps.pump.dana.DanaPumpModel
 import app.aaps.pump.dana.DanaStrings
 import app.aaps.pump.dana.alerts.DanaAlerts
 import app.aaps.pump.dana.comm.RecordTypes
+import app.aaps.pump.dana.compose.IcPluginDanaI
 import app.aaps.pump.dana.database.DanaHistoryRecordDao
 import app.aaps.pump.dana.keys.DanaBooleanKey
 import app.aaps.pump.dana.keys.DanaIntKey
@@ -68,7 +67,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -123,7 +121,7 @@ class DanaRSPlugin(
     override val batteryLevel: StateFlow<Int?> = danaPump.batteryRemainingFlow
 
     override val lastBolusAmount: StateFlow<PumpInsulin?> = danaPump.lastBolusAmountFlow.mapState { it?.let(::PumpInsulin) }
-    override val reservoirLevel: StateFlow<PumpInsulin> = danaPump.reservoirRemainingUnitsFlow.mapState(::PumpInsulin)
+    override val reservoirLevel: StateFlow<PumpInsulin?> = danaPump.reservoirRemainingUnitsFlow.mapState { it?.let(::PumpInsulin) }
 
     private var scope: CoroutineScope? = null
 
@@ -181,8 +179,7 @@ class DanaRSPlugin(
         if (wasPaired && mDeviceName != previousName) danaAlerts.pumpRemoved()
         if (isConfigured())
             pluginScope.launch { commandQueue.readStatus(rh.gs(CoreUiStrings.device_changed)) }
-        // The pump was removed: AAPS counts nothing more from it, also when it could not be reached (D9). Off the main
-        // thread, as connectNewPump waits for the database.
+        // The pump was removed: AAPS counts nothing more from it, also when it could not be reached (D9).
         else if (wasPaired)
             pluginScope.launch { pumpSync.connectNewPump() }
     }
@@ -276,7 +273,7 @@ class DanaRSPlugin(
         }
     }
 
-    override fun isThisProfileSet(profile: PumpProfile): Boolean {
+    override suspend fun isThisProfileSet(profile: PumpProfile): Boolean {
         if (!isInitialized()) return true
         if (danaPump.pumpProfiles == null) return true
         val basalValues = if (danaPump.basal48Enable) 48 else 24
@@ -594,8 +591,7 @@ class DanaRSPlugin(
         }
     }
 
-    override fun manufacturer(): ManufacturerType = ManufacturerType.Sooil
-    override fun model(): PumpType = danaPump.pumpType()
+    override fun model(): DanaPumpModel = danaPump.pumpType()
     override fun serialNumber(): String = danaPump.serialNumber
 
     override fun pumpSpecificShortStatus(veryShort: Boolean): String {
@@ -616,8 +612,9 @@ class DanaRSPlugin(
         preferences.remove(DanaStringComposedKey.Ble5PairingKey, mDeviceName)
     }
 
-    // Called from a coroutine on the IO dispatcher (MaintenanceViewModel.resetDatabases); OwnDatabasePlugin is blocking
-    override fun clearAllTables() = runBlocking { danaHistoryRecordDao.deleteAll() }
+    override suspend fun clearAllTables() {
+        danaHistoryRecordDao.deleteAll()
+    }
 
     override fun getPreferenceScreenContent() = PreferenceSubScreenDef(
         key = "danars_settings",
